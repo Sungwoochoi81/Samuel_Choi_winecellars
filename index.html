@@ -352,6 +352,7 @@ h1{font-size:19px;font-weight:700;white-space:nowrap;letter-spacing:-.02em}
 .rel{display:flex;flex-wrap:wrap;gap:6px}
 .rel .btn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pick.hit{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 12%,var(--surface))}
+.newdrink .acts .btn{min-width:0;flex:1 1 auto;padding-left:8px;padding-right:8px}
 .newdrink{display:flex;flex-direction:column;gap:8px;background:color-mix(in srgb,var(--accent) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));border-radius:4px;padding:10px 12px;font-size:13px}
 .chat{display:flex;flex-direction:column;gap:10px;min-height:calc(74vh - 70px)}
 .chat-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;color:var(--muted);min-height:30px}
@@ -1972,7 +1973,7 @@ async function saveDrink(form){
 let pickMode='drink';
 function openPicker(mode){
   pickMode=mode;
-  sheet(mode==='drink'?'마실 와인 고르기':'옮길 와인 고르기',(mode==='drink'?`<div class="newdrink"><span>셀러에 없는, 새로 산 와인을 마시나요?</span><div class="acts"><button type="button" class="btn go" data-act="drink-new-cam"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>라벨 촬영</button><button type="button" class="btn" data-act="drink-new">직접 입력</button></div></div>`:'')+'<input type="search" id="pick-q" placeholder="와인명, 생산자, 위치 검색" autocomplete="off"><div class="picker" id="pick-list"></div>');
+  sheet(mode==='drink'?'마실 와인 고르기':'옮길 와인 고르기',(mode==='drink'?`<div class="newdrink"><span>셀러에 없는, 새로 산 와인을 마시나요?</span><div class="acts"><button type="button" class="btn go" data-act="drink-new-cam"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>라벨 촬영</button><button type="button" class="btn" data-act="drink-new-pick">찍어 둔 사진</button><button type="button" class="btn" data-act="drink-new">직접 입력</button></div><input type="file" id="drink-new-file" accept="image/*" multiple hidden></div>`:'')+'<input type="search" id="pick-q" placeholder="와인명, 생산자, 위치 검색" autocomplete="off"><div class="picker" id="pick-list"></div>');
   renderPick();
 }
 function renderPick(){
@@ -2192,6 +2193,7 @@ $('#sheet').addEventListener('click',async e=>{
   else if(a==='add-more-cam'){closeSheet();$('#cam-direct').click()}
   else if(a==='drink-new'){drinkNowAt=Date.now();openForm()}
   else if(a==='drink-new-cam'){drinkNowAt=Date.now();$('#cam-direct').click()}
+  else if(a==='drink-new-pick')$('#drink-new-file').click();
   else if(a==='d-shoot')$('#d-cam').click();
   else if(a==='d-pick')$('#d-file').click();
   else if(a==='d-unphoto'){pendingDrinkThumb='';$('#d-thumb').hidden=true;b.remove();$('#d-photo-note').textContent='저장을 누르면 사진이 지워집니다.'}
@@ -2235,7 +2237,8 @@ $('#sheet').addEventListener('click',async e=>{
   else if(a==='dl-csv'){download('wine-cellar-'+today()+'.csv','﻿'+csv(),'text/csv');toast('CSV 파일을 저장했습니다.')}
   else if(a==='copy-csv'){const t=$('#csv-out');try{await navigator.clipboard.writeText(t.value);toast('복사했습니다.')}catch(_){t.focus();t.select();toast('전체 선택했습니다. 길게 눌러 복사해 주세요.')}}
 });
-$('#sheet').addEventListener('change',async e=>{if(e.target.id==='arr-file'){const f=e.target.files&&e.target.files[0];e.target.value='';arriveScan(f);return}
+$('#sheet').addEventListener('change',async e=>{if(e.target.id==='drink-new-file'){const fs=[...(e.target.files||[])].slice(0,4);e.target.value='';if(!fs.length)return;drinkNowAt=Date.now();openForm();onPhotos(fs);return} /* 찍어 둔 사진으로: 갤러리에서 고르면 '바로 마십니다'가 골라진 등록 화면이 열리고 AI가 라벨을 읽는다 */
+  if(e.target.id==='arr-file'){const f=e.target.files&&e.target.files[0];e.target.value='';arriveScan(f);return}
   if(/^(ask|askall)-(img|file)$/.test(e.target.id)){const fs=[...(e.target.files||[])];e.target.value='';await chatAttach(chatScope,fs);return}
   if(e.target.id==='d-cam'||e.target.id==='d-file'){const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;try{const t=await makeThumb(f);pendingDrinkThumb=t;const im=$('#d-thumb');if(im){im.src=t;im.hidden=false;$('#d-photo-note').textContent='저장을 누르면 사진이 함께 기록됩니다.'}}catch(_){if($('#d-photo-note'))$('#d-photo-note').textContent='사진을 읽을 수 없습니다. 다른 사진으로 시도해 주세요.'}return}if(e.target.id==='direct-file'||e.target.id==='direct-img'){const fs=[...(e.target.files||[])],auto=e.target.id==='direct-img';e.target.value='';const st0=$('#direct-status');if(st0&&fs.length)st0.textContent='올린 파일을 준비하는 중입니다…';const over=inFiles.length+fs.length>10;attachFiles(inFiles,fs,'#direct-status',10).then(()=>{filesUI(inFiles,'#direct-files','direct-unfile');const st=$('#direct-status');if(st&&st.textContent==='올린 파일을 준비하는 중입니다…')st.textContent=`${inFiles.length}개를 올렸습니다. AI로 읽기를 누르면 한꺼번에 읽습니다.`;else if(st&&over)st.textContent='10개까지만 올릴 수 있어 앞의 10개만 담았습니다.';if(auto&&fs.length&&inFiles.length&&$('#direct-read'))directRead()});return} /* 사진을 고르면 버튼을 더 누르지 않아도 곧바로 AI가 읽는다 */if(e.target.id==='askall-file'||e.target.id==='askall-img'){const fs=[...(e.target.files||[])];e.target.value='';askAttach(fs);return}if(e.target.id==='f-cam'||e.target.id==='f-file'){const fs=[...(e.target.files||[])];e.target.value='';onPhotos(fs)}});
 $('#sheet').addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='wine-form'){e.target.dataset.next=e.submitter&&e.submitter.id==='save-next'?'cam':'';saveWine(e.target)}else if(e.target.id==='ask-form')chatSend(e.target.dataset.id);else if(e.target.id==='askall-form')chatSend('all');else if(e.target.id==='drink-form')saveDrink(e.target);else if(e.target.id==='move-form')saveMove(e.target)});

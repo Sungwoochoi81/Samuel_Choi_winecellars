@@ -396,6 +396,19 @@ h1{font-size:19px;font-weight:700;white-space:nowrap;letter-spacing:-.02em}
 .chat-att .chip.ph{position:relative;padding:0;width:52px;height:52px;overflow:hidden;border-radius:2px}
 .chat-att .chip.ph img{width:100%;height:100%;object-fit:cover;display:block}
 .chat-att .chip.ph .x{position:absolute;top:0;right:0;background:rgba(0,0,0,.55);color:#fff;min-width:22px;min-height:22px;line-height:1}
+.verbox{background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:10px 12px;gap:6px}
+.ver-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ver-top b{font-size:16px}
+.ver-top span{flex:1;min-width:0;color:var(--muted);font-size:13px}
+.verbox .hint{margin:0}.verbox .hint:empty{display:none}
+.verbox details{font-size:13px;color:var(--muted)}
+.verbox summary{cursor:pointer;min-height:28px;display:flex;align-items:center}
+.verbox ul{margin:4px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
+#upd{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:55;background:var(--accent);color:var(--on-accent);border:0;border-radius:3px;padding:9px 14px;font:inherit;font-size:13px;font-weight:600;box-shadow:0 8px 22px rgba(0,0,0,.25);white-space:nowrap}
+a.tile{text-decoration:none;color:inherit;cursor:pointer}
+.hist-sum{font-size:14px;color:var(--muted);padding:2px 2px 0}
+.hist-sum b{color:var(--ink);font-size:16px}
+.log-price{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 #crash{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:60;background:var(--surface);color:var(--ink);border:1px solid var(--bad);border-radius:4px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.45;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 #crash b{color:var(--bad)}
 #crash .btn{align-self:flex-end}
@@ -1217,8 +1230,11 @@ function renderHistory(){
   if(!loaded){el.innerHTML='<div class="blank">불러오는 중입니다…</div>';return}
   if(!drinks.length){el.innerHTML='<div class="blank"><strong>마신 기록이 없습니다</strong>셀러에서 와인을 고르고 마시기를 누르면 날짜, 장소, 자리, 시음기가 여기에 쌓입니다.</div>';return}
   const rows=[...drinks].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||(b.createdAt||0)-(a.createdAt||0));
-  el.innerHTML=rows.map(d=>`<button type="button" class="log${thumbs['d:'+d.id]?' has-ph':''}" data-drink="${esc(d.id)}">${thumbs['d:'+d.id]?`<img class="log-ph" src="${thumbUrl('d:'+d.id)}" alt="" decoding="async">`:''}
+  /* 맨 위에 마신 병수와 그 와인들의 구매가 합계 */
+  const priced=drinks.filter(d=>d.price!=null),spent=priced.reduce((a,d)=>a+(+d.price||0),0);
+  el.innerHTML=`<div class="hist-sum"><b>${drinks.length}병</b>${priced.length?` · 구매가 합계 ${won(spent)}${priced.length<drinks.length?` <small>(${priced.length}병 기준)</small>`:''}`:''}</div>`+rows.map(d=>`<button type="button" class="log${thumbs['d:'+d.id]?' has-ph':''}" data-drink="${esc(d.id)}">${thumbs['d:'+d.id]?`<img class="log-ph" src="${thumbUrl('d:'+d.id)}" alt="" decoding="async">`:''}
     <span class="log-top"><span>${esc([d.date,d.place,d.occasion].filter(Boolean).join(' · '))}</span>${d.score?`<span class="score">${esc(d.score)}점</span>`:''}</span>
+    ${d.price!=null?`<span class="log-price">1병 · ${won(d.price)}</span>`:''}
     <span class="w-name">${d.vintage?esc(d.vintage)+' ':''}${esc(d.title||'')}</span>
     ${d.note?`<span class="log-note">${esc(d.note)}</span>`:''}
   </button>`).join('');
@@ -1265,7 +1281,7 @@ function renderStats(){
   const ready=stock.filter(w=>{const s=winState(w);return s&&s[1]!=='wait'});
   el.innerHTML=`<div class="tiles deep">
     <div class="tile"><span>보유</span><b>${bottles}<small>병</small></b><em>${stock.length}종</em></div>
-    <div class="tile"><span>마신 기록</span><b>${drinks.length}<small>병</small></b></div>
+    <a class="tile" href="#history" aria-label="마신 기록 보기"><span>마신 기록 ›</span><b>${drinks.length}<small>병</small></b>${drinks.some(d=>d.price!=null)?`<em>${won(drinks.reduce((a,d)=>a+(+d.price||0),0))}</em>`:''}</a>
     <div class="tile"><span>보유분 구매 총액</span><b>${won(cost)||'0원'}</b></div>
     <div class="tile"><span>추정 시세 합계</span><b class="gold">${withM.length?won(mval):'–'}</b><em>${withM.length}종 기준</em></div>
   </div>
@@ -2025,10 +2041,35 @@ function csv(){
 }
 
 let pendingImport=null;
+/* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
+   n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
+const BUILD={n:79,date:'2026-12-05',notes:[
+  '기록 탭의 마신 기록 타일을 누르면 마신 기록으로 이동, 병수·금액 표시',
+  '설정에 버전과 최근 반영 내용 표시, 최신 버전 확인',
+  '바로 마시기: 등록과 동시에 1병 차감·마신 기록 생성',
+  '홈 최근 등록한 와인에서 다 마신 와인 제외',
+  '입고예정: 구매일 미입력 항목을 맨 위에',
+  '직구 등록: 촬영(기본)·사진 등록·PDF 세 버튼',
+  '마시기: 찍어 둔 사진으로 새 와인 등록']};
+/* 서버에 올라와 있는 번호를 읽는다. 오프라인이거나 실패하면 null */
+async function latestBuild(){
+  try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});if(!r.ok)return null;const m=(await r.text()).match(/cellar-v(\d+)/);return m?+m[1]:null}catch(_){return null}
+}
+async function checkBuild(){
+  const st=$('#ver-status'),bt=$('#ver-check');if(!st)return;
+  st.textContent='확인하는 중입니다…';if(bt)bt.disabled=true;
+  const n=await latestBuild();if(bt)bt.disabled=false;if(!$('#ver-status'))return;
+  if(n==null){st.textContent='확인하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.';return}
+  if(n>BUILD.n){st.innerHTML=`새 버전 ${n}이 올라와 있습니다. 지금 이 폰은 ${BUILD.n}입니다. <button type="button" class="btn small primary" data-act="ver-reload">지금 받기</button>`;return}
+  st.textContent=`최신 버전입니다 (버전 ${BUILD.n}).`;
+}
 function openSettings(){
   const c=getCfg();
   sheet('설정',`
     <div class="grid">
+      <div class="field full verbox"><div class="ver-top"><b>버전 ${BUILD.n}</b><span>${BUILD.date} 반영분</span><button type="button" class="btn small" id="ver-check" data-act="ver-check">최신 버전 확인</button></div>
+        <p class="hint" id="ver-status" role="status"></p>
+        <details><summary>최근 반영 내용</summary><ul>${BUILD.notes.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details></div>
       <div class="field full"><label for="c-key">Claude API 키</label><input id="c-key" type="password" autocomplete="off" value="${esc(c.key)}" placeholder="sk-ant-…">
         <p class="hint">라벨 인식과 와인 해설에 씁니다. Claude Console(platform.claude.com)에서 발급하며, 쓴 만큼 요금이 나옵니다. 키는 이 폰에만 저장됩니다.</p></div>
       <div class="field full"><label for="c-model">모델</label><input id="c-model" value="${esc(c.model)}" autocomplete="off"></div>
@@ -2219,6 +2260,8 @@ $('#sheet').addEventListener('click',async e=>{
   else if(a==='direct-file')$('#direct-file').click();
   else if(a==='direct-img')$('#direct-img').click();
   else if(a==='direct-cam')$('#direct-cam').click();
+  else if(a==='ver-check')checkBuild();
+  else if(a==='ver-reload')location.reload();
   else if(a==='direct-unfile'){inFiles.splice(+b.dataset.i,1);filesUI(inFiles,'#direct-files','direct-unfile')}
   else if(a==='direct-read')directRead();
   else if(a==='direct-manual')openForm('','incoming');
@@ -2284,6 +2327,8 @@ sweepAi();
 window.addEventListener('online',sweepAi);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sweepAi()});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* 앱을 열 때 서버에 더 새 버전이 있으면 알려 준다(작업 중인 화면을 건드리지 않도록 알림만 하고, 누르면 새로 받는다) */
+setTimeout(async()=>{const n=await latestBuild();if(n!=null&&n>BUILD.n&&!$('#upd')){const d=document.createElement('button');d.type='button';d.id='upd';d.textContent=`새 버전 ${n}이 있습니다 · 눌러서 받기`;d.addEventListener('click',()=>location.reload());document.body.appendChild(d)}},1500);
 window.__booted=true;
 </script>
 </body>

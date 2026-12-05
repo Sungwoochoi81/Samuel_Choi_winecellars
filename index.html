@@ -843,7 +843,7 @@ function renderHome(){
   const withM=stock.filter(w=>w.marketKRW),mval=withM.reduce((a,w)=>a+w.marketKRW*w.qty,0);
   const by=k=>stock.filter(w=>{const st=winState(w);return st&&st[1]===k});
   const ready=by('now'),wait=by('wait');
-  const recent=[...wines].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,10);
+  const recent=wines.filter(w=>(w.qty||0)>0).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,10); /* 다 마신 와인은 '최근 마신 와인'에만 보인다 */
   const locs=locList().map(l=>[l,stock.filter(w=>w.location===l).reduce((a,w)=>a+w.qty,0)]);
   el.innerHTML=`<section class="summary">
       <button type="button" class="sum-top" data-home="stock" aria-label="셀러 전체 보기">
@@ -861,7 +861,7 @@ function renderHome(){
       <button type="button" data-home="move"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15l-3-3M20 16H5l3 3"/></svg>위치 옮기기</button>
     </div>
     ${drinks.length?`<div class="sec"><h2>최근 마신 와인</h2><a href="#history">전체 보기</a></div><div class="shelf">${[...drinks].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||(b.createdAt||0)-(a.createdAt||0)).slice(0,10).map(drinkCard).join('')}</div>`:''}
-    ${wines.length?`<div class="sec"><h2>최근 등록한 와인</h2><a href="#cellar">전체 보기</a></div><div class="shelf">${recent.map(bottleCard).join('')}</div>`
+    ${recent.length?`<div class="sec"><h2>최근 등록한 와인</h2><a href="#cellar">전체 보기</a></div><div class="shelf">${recent.map(bottleCard).join('')}</div>`
       :'<div class="blank"><strong>첫 와인을 등록해 보세요</strong>아래 가운데 카메라 버튼으로 라벨을 촬영하거나, 직접 입력을 눌러 시작합니다.</div>'}
     ${ready.length?`<div class="sec"><h2>지금 마시기 좋은 와인</h2></div><div class="shelf">${ready.slice(0,10).map(bottleCard).join('')}</div>`:''}
     <div class="sec"><h2>보관 위치</h2></div>
@@ -1549,7 +1549,10 @@ async function saveWine(form){
     if(mode==='batch'){batchDone(+id,'saved',`기존 항목에 ${w.qty}병을 더했습니다.`);return}
     if(form.dataset.next==='cam'&&!now){closeSheet();toast(`기존 항목에 ${w.qty}병을 더했습니다. 다음 와인을 촬영하세요.`);$('#cam-direct').click();return}
     sheetStack.length=0;justAdded=now?null:merge.id;
-    if(now)openDrink(merge.id);else openWine(merge.id);
+    if(now){let did=null;try{did=await drinkNow(merge.id)}catch(_){}
+      if(did){openDrink(null,did);toast(`기존 항목에 ${w.qty}병을 더하고, 1병을 마신 것으로 기록했습니다. 시음 메모는 지금 적거나 나중에 적어도 됩니다.`)}else{openDrink(merge.id);toast('등록했지만 마신 기록을 만들지 못했습니다. 저장을 눌러 주세요.')}
+      return}
+    openWine(merge.id);
     toast(`기존 항목에 ${w.qty}병을 더했습니다. 이제 ${upd.qty}병입니다.`);
     return;
   }
@@ -1564,8 +1567,9 @@ async function saveWine(form){
     }
     sheetStack.length=0;
     justAdded=now?null:wid;
-    if(now)openDrink(wid);else openWine(wid); /* 등록하면 바로 상세 화면으로: AI 해설과 시세가 준비되는 대로 여기에 나타난다 */
-    toast(now?'셀러에 등록했습니다. 시음 기록을 남기면 1병이 차감됩니다.':!getCfg().key?'셀러에 등록했습니다. 설정에 API 키를 넣으면 AI 해설이 자동으로 붙습니다.':navigator.onLine===false?'셀러에 등록했습니다. 인터넷에 연결되면 AI 해설이 자동으로 붙습니다.':'셀러에 등록했습니다. AI 해설과 시세가 준비되면 이 화면에 나타납니다.');
+    let nowDid=null;if(now){try{nowDid=await drinkNow(wid)}catch(_){}}
+    if(now&&nowDid)openDrink(null,nowDid);else if(now)openDrink(wid);else openWine(wid); /* 등록하면 바로 상세 화면으로: AI 해설과 시세가 준비되는 대로 여기에 나타난다 */
+    toast(now&&nowDid?'등록하고 1병을 마신 것으로 기록했습니다. 시음 메모는 지금 적거나 나중에 적어도 됩니다.':now?'셀러에 등록했습니다. 저장을 눌러야 1병이 차감됩니다.':!getCfg().key?'셀러에 등록했습니다. 설정에 API 키를 넣으면 AI 해설이 자동으로 붙습니다.':navigator.onLine===false?'셀러에 등록했습니다. 인터넷에 연결되면 AI 해설이 자동으로 붙습니다.':'셀러에 등록했습니다. AI 해설과 시세가 준비되면 이 화면에 나타납니다.');
     queueAi(wid);
   }
 }
@@ -1959,6 +1963,15 @@ function openDrink(wineId,drinkId){
       <div class="field full"><button type="submit" class="btn primary" id="save-drink">${d?'저장':'기록하고 1병 차감'}</button></div>
       ${d?`<div class="field full"><button type="button" class="btn danger" data-act="ask-del-drink" data-id="${esc(drinkId)}">이 기록 삭제</button></div>`:''}
     </form>`);
+}
+/* 등록하면서 바로 마시기: 등록과 동시에 1병을 빼고 마신 기록을 만든다.
+   예전에는 시음 기록을 저장해야만 차감돼서, 그 화면을 닫으면 마신 와인이 셀러에 그대로 남았다 */
+async function drinkNow(wid){
+  const w=wines.find(x=>x.id===wid);if(!w)return null;
+  const did=newId();
+  await put('drinks',did,{wineId:wid,date:today(),score:null,place:'',occasion:'',people:'',pairing:'',note:'',price:w.price!=null?w.price:null,title:title(w),vintage:w.vintage??null,style:w.style||'',createdAt:Date.now()});
+  await put('wines',wid,{...w,qty:Math.max(0,(w.qty||0)-1)});
+  return did;
 }
 async function saveDrink(form){
   const wineId=form.dataset.wine,id=form.dataset.id;const v=k=>$('#'+k).value.trim();

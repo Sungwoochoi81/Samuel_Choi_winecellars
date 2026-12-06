@@ -693,7 +693,7 @@ function persist(){try{localStorage.setItem(KEY,JSON.stringify({wines,drinks,inc
 function tidyRec(x){
   for(const k of['purchaseDate','eta','date','drinkDate'])if(k in x&&typeof x[k]!=='string')x[k]=typeof x[k]==='number'?String(x[k]):'';
   for(const k of['producer','name','store','location','region','country','grape','style','title','place','occasion','note','memo','about','aboutProducer','pairing','people'])if(x[k]!=null&&typeof x[k]!=='string')x[k]=typeof x[k]==='number'?String(x[k]):'';
-  for(const k of['sources','critics','regs'])if(k in x&&!Array.isArray(x[k]))delete x[k];
+  for(const k of['sources','critics','regs','moves'])if(k in x&&!Array.isArray(x[k]))delete x[k];
   return x;
 }
 const tidyList=a=>Array.isArray(a)?a.filter(x=>x&&typeof x==='object'&&x.id).map(tidyRec):[];
@@ -701,7 +701,13 @@ try{const d=JSON.parse(localStorage.getItem(KEY)||'{}');wines=tidyList(d.wines);
 if(mergeLocs())persist();
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
-async function put(col,id,data){const arr=col==='wines'?wines:drinks;const row={...data,id};if(col==='wines')row.updatedAt=Date.now(); /* 정보 변경순 정렬에 쓴다 */const i=arr.findIndex(x=>x.id===id);if(i>=0)arr[i]=row;else arr.push(row);persist();render()}
+/* 보관 위치를 옮긴 기록: 위치가 있던 와인의 위치가 바뀌면 날짜와 전·후 위치를 남긴다(옮기기, 수정, AI 변경 모두) */
+function withMove(old,upd){
+  const a=old&&old.location||'',b=upd.location||'';
+  if(old&&a&&a!==b)upd.moves=[...(Array.isArray(old.moves)?old.moves:[]),{d:today(),from:a,to:b}].slice(-30);
+  return upd;
+}
+async function put(col,id,data){const arr=col==='wines'?wines:drinks;const row={...data,id};if(col==='wines')row.updatedAt=Date.now(); /* 정보 변경순 정렬에 쓴다 */const i=arr.findIndex(x=>x.id===id);if(col==='wines'&&i>=0)withMove(arr[i],row);if(i>=0)arr[i]=row;else arr.push(row);persist();render()}
 async function del(col,id){if(col==='wines')wines=wines.filter(x=>x.id!==id);else drinks=drinks.filter(x=>x.id!==id);persist();render()}
 /* label photos: small thumbnails kept in IndexedDB on this phone */
 const thumbs={};let imgStore=null;
@@ -1748,7 +1754,7 @@ function openWine(id,over){
       :'<p class="hint">AI 해설이 아직 없습니다. 인터넷에 연결되면 자동으로 붙습니다.</p>'}
     <dl class="kv">
       ${kv('산지',[withFlag(w.country),w.region].filter(Boolean).join(' · '))}${kv('마을 / 밭',w.appellation)}${kv('등급',w.classification)}${kv('품종',w.grape)}
-      ${kv('용량',w.size?w.size+'ml':'')}${kv('시음 적기',win)}${kv('보관 위치',locText(w))}
+      ${kv('용량',w.size?w.size+'ml':'')}${kv('시음 적기',win)}${kv('보관 위치',locText(w))}${(mv=>mv.length?`<dt>위치 변경</dt><dd class="moves">${mv.slice(-5).reverse().map(m=>`${esc(m.d||'')} · ${esc(m.from||'미지정')} → ${esc(m.to||'미지정')}`).join('<br>')}${mv.length>5?`<br><span class="hint">외 ${mv.length-5}건</span>`:''}</dd>`:'')(Array.isArray(w.moves)?w.moves.filter(m=>m&&typeof m==='object'):[])}
       ${w.price||w.price===0?`<dt>병당 구매가</dt><dd>${esc(priceText(w))}${w.fxRate?`<br><span class="hint">환율 ${amt(w.fxRate*fxUnit(w.currency))}원 / ${fxUnit(w.currency)} ${esc(w.currency)} · ${esc(w.fxDate||'')}</span>`:''}</dd>`:''}${kv('구매처',w.store)}${kv('구매일',w.purchaseDate)}${(rs=>rs.length?`<dt>등록일</dt><dd class="regs">${rs.map(r=>esc(r.d)+(rs.length>1&&r.q?` · ${esc(r.q)}병`:'')).join('<br>')}</dd>`:'')(regsOf(w))}
       ${w.marketKRW||w.marketOrig||w.marketUSD?`<dt>병당 시세</dt><dd>${w.marketKRW?won(w.marketKRW):'원화 환산 없음'}${diff!==null?` · 구매가 대비 ${diff>=0?'+':''}${diff}%`:''}<br><span class="hint">${esc([w.marketSrc?w.marketSrc+' 평균가':(w.aboutWeb?'웹 검색 기반':'AI 지식 기반 추정'),w.marketOrig&&w.marketCur&&w.marketCur!=='KRW'?`${CSYM[w.marketCur]||''}${amt(w.marketOrig)} ${w.marketCur}${w.marketSize?` (${w.marketSize}ml 가격) × ${amt(Math.round((w.size||750)/w.marketSize*100)/100)} (${w.size||750}ml 환산)`:''}${w.marketFx?' × 환율 '+amt(Math.round(w.marketFx*100)/100)+'원':''}`:(!w.marketOrig&&w.marketUSD?'해외 약 $'+Math.round(w.marketUSD).toLocaleString():''),w.marketAt,/avgKRW|마진|추정/.test(w.marketNote||'')?'':w.marketNote].filter(Boolean).join(' · '))}</span></dd>`:w.about&&!aiStatus(w)?`<dt>시세</dt><dd>찾지 못함<br><span class="hint">구매가 입력과는 관계없이, AI가 이 와인의 평균 시세를 찾지 못했습니다. 아래 "다시 받기"로 다시 시도할 수 있습니다.</span></dd>`:''}
       ${(w.qty||0)>1&&(w.price||w.marketKRW)?`<dt>${w.qty}병 합계</dt><dd>${[w.price?'구매 '+won(w.price*w.qty):'',w.marketKRW?'시세 '+won(w.marketKRW*w.qty):''].filter(Boolean).join(' · ')}</dd>`:''}
@@ -1970,7 +1976,7 @@ function askAllApply(i){
     const c=askNorm(wines[i],it.changes);if(!Object.keys(c).length)continue;
     const upd={...wines[i],...c};
     if('price'in c){upd.priceOrig=c.price;upd.currency=c.price!=null?'KRW':'';upd.fxRate=null;upd.fxDate=''}
-    upd.updatedAt=Date.now();wines[i]=upd;n++;
+    upd.updatedAt=Date.now();withMove(wines[i],upd);wines[i]=upd;n++;
   }
   for(const id of refresh){const i=wines.findIndex(x=>x.id===id);if(i>=0)wines[i]={...wines[i],aiPending:true,aiTries:0,aiErr:''}}
   adds.forEach((a,i)=>{const w={qty:1,size:750,style:styleRank()[0],...a,id:newId()+i,createdAt:Date.now()+i,aiPending:true,aiTries:0,aiErr:''};if(w.price!=null){w.priceOrig=w.price;w.currency='KRW'}wines.push(w)});
@@ -2094,7 +2100,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:84,date:'2026-12-06',notes:[
+const BUILD={n:85,date:'2026-12-06',notes:[
+  '보관 위치를 옮긴 기록을 와인 상세에 표시',
   '구매가 입력 칸에 천 단위 쉼표',
   '셀러 목록에서 국기·지역을 누르면 그 국가·지역만 조회',
   '와인 상세에 등록일 표시(수량을 더한 날마다 한 줄씩)',

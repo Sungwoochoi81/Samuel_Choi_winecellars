@@ -1339,6 +1339,9 @@ window.addEventListener('popstate',()=>{
 });
 if(history.state&&history.state.sheet)history.replaceState(null,'');
 
+/* 금액 칸: 천 단위 쉼표를 넣어 보여 준다(소수점은 그대로). 저장할 때는 num()이 쉼표를 떼고 읽는다 */
+const commaNum=v=>{const t=String(v??'').replace(/[^0-9.]/g,'');if(!t)return'';const i=t.indexOf('.'),a=(i<0?t:t.slice(0,i)).replace(/^0+(?=\d)/,''),b=i<0?'':'.'+t.slice(i+1).replace(/\./g,'');return a.replace(/\B(?=(\d{3})+(?!\d))/g,',')+b};
+function commaInput(el){const pos=el.selectionStart??el.value.length,before=el.value.slice(0,pos).replace(/[^0-9.]/g,'').length,nv=commaNum(el.value);if(nv===el.value)return;el.value=nv;let k=0,p=0;while(p<nv.length&&k<before){if(/[0-9.]/.test(nv[p]))k++;p++}try{el.setSelectionRange(p,p)}catch(_){}}
 const fld=(id,label,val,attrs='',full=false)=>`<div class="field${full?' full':''}"><label for="${id}">${label}</label><input id="${id}" value="${esc(val??'')}" ${attrs}></div>`;
 /* mode: 없음=셀러 와인 추가/수정, 'incoming'=입고예정 항목 추가/수정, 'draft'=직구 내역 확인 중인 항목 수정(id는 순번), 'arrive'=입고예정 항목을 셀러에 등록 */
 /* 마시기 → '새로 산 와인' 으로 들어온 등록: '바로 마십니다'가 골라진 채로 연다 */
@@ -1387,7 +1390,7 @@ function openForm(id,mode){
       ${fld('f-qty','수량 (병)',w.qty,'inputmode="numeric"')}
       ${fld('f-pdate','구매일',w.purchaseDate,'type="date"')}
       <div class="field"><label for="f-cur">구매 통화</label><select id="f-cur">${ranked(CURS,curOf).map(c=>`<option${cur===c?' selected':''}>${c}</option>`).join('')}</select></div>
-      ${fld('f-price','병당 구매가',w.priceOrig??w.price,'inputmode="decimal"')}
+      ${fld('f-price','병당 구매가',commaNum(w.priceOrig??w.price),'inputmode="decimal"')}
       <div class="field full" id="fx-wrap" hidden><label for="f-fx" id="fx-label">적용 환율</label>
         <input id="f-fx" inputmode="decimal" autocomplete="off" value="${w.fxRate&&w.currency===cur?(w.fxRate*fxUnit(cur)).toFixed(2):''}" data-date="${esc(w.fxDate||'')}" data-src="${w.fxRate?esc((w.fxDate||'')+' 등록 때 적용한 환율'):''}">
         <p class="hint" id="fx-note"></p></div>
@@ -2091,7 +2094,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:83,date:'2026-12-06',notes:[
+const BUILD={n:84,date:'2026-12-06',notes:[
+  '구매가 입력 칸에 천 단위 쉼표',
   '셀러 목록에서 국기·지역을 누르면 그 국가·지역만 조회',
   '와인 상세에 등록일 표시(수량을 더한 날마다 한 줄씩)',
   '입고 등록 중 다음 와인으로 넘어가도 입고예정에서 찾아 구매처·구매가를 그대로 불러옴',
@@ -2221,7 +2225,7 @@ $('#sheet').addEventListener('input',e=>{
   if(e.target.id==='pick-q'){renderPick();return}
   if(e.target.id==='arr-q'){renderArrive();return}
   if(e.target.id==='f-fx'){e.target.dataset.src='직접 입력한 환율';e.target.dataset.date=today();fxNote()}
-  else if(e.target.id==='f-price'&&$('#f-cur'))fxNote();
+  else if(e.target.id==='f-price'){commaInput(e.target);if($('#f-cur'))fxNote()}
 });
 $('#sheet').addEventListener('change',async e=>{
   if(e.target.id==='c-import'){

@@ -415,6 +415,7 @@ a.tile{text-decoration:none;color:inherit;cursor:pointer}
 .nodate{color:var(--accent);font-weight:600}
 .in-tools{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 -16px;padding:0 16px 10px;border-bottom:1px solid var(--line);box-shadow:0 8px 12px -12px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:8px}
 .in-filter{display:flex;gap:8px;align-items:center}
+#in-q{width:100%;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:3px;padding:9px 12px;font:inherit;font-size:14px;min-height:40px}
 .in-filter select{flex:1 1 0;min-width:0;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:3px;padding:8px 2px 8px 10px;font-size:13px;min-height:40px;text-overflow:ellipsis}
 .in-filter .btn{flex:none}
 .attach{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
@@ -1058,17 +1059,18 @@ function applyNames(){
 }
 /* ---------- 입고예정: 사 두고 도착을 기다리는 와인. 도착하면 셀러에 등록으로 넘긴다 ---------- */
 let inGroup='month',inDraft=[],inFiles=[]; /* 입고예정은 구매시기별로 묶어 보는 것이 기본 */
-const inF={store:'',month:''}; /* 입고예정 조회 조건: 구매처, 구매한 달(YYYY-MM, 'none'=구매일 미입력) */
+const inF={store:'',month:'',q:''}; /* 입고예정 조회 조건: 구매처, 구매한 달(YYYY-MM, 'none'=구매일 미입력) */
 const inStore=x=>x.store||'구매처 미입력',inMonth=x=>/^\d{4}-\d{2}/.test(x.purchaseDate||'')?x.purchaseDate.slice(0,7):'none';
 const inAmt=x=>(x.price||0)*Math.max(0,x.qty||0);
 const inName=x=>(x.vintage?x.vintage+' ':'')+title(x);
-function renderIncoming(){
+function renderIncoming(part){ /* part: 검색어를 치는 중에는 검색 칸을 건드리지 않고 합계와 목록만 다시 그린다(한글 입력이 끊기지 않게) */
   const el=$('#incoming');
   if(!incoming.length){el.innerHTML='<div class="blank"><strong>입고예정인 와인이 없습니다</strong>직구로 사 두고 도착을 기다리는 와인을 여기에 모아 둡니다. 아래 버튼으로 구매 내역 캡처를 올리거나 직접 입력하세요. 도착하면 위의 입고등록으로 셀러에 등록합니다.<button type="button" class="btn primary" id="in-direct" style="margin-top:12px">직구 등록하기</button></div>';return}
   /* 구매처·구매월 조건: 고를 수 있는 값은 실제 항목에서 뽑고, 사라진 값이 골라져 있으면 푼다 */
   const stores=[...new Set(incoming.map(inStore))].sort((a,b)=>a.localeCompare(b)),months=[...new Set(incoming.map(inMonth))].sort((a,b)=>(b==='none')-(a==='none')||b.localeCompare(a));
   if(inF.store&&!stores.includes(inF.store))inF.store='';if(inF.month&&!months.includes(inF.month))inF.month='';
-  const shown=incoming.filter(x=>(!inF.store||inStore(x)===inF.store)&&(!inF.month||inMonth(x)===inF.month));
+  const q=nkey(inF.q),hit=x=>!q||nkey([x.vintage,x.producer,x.name,x.store,x.region,x.grape].join(' ')).includes(q);
+  const shown=incoming.filter(x=>(!inF.store||inStore(x)===inF.store)&&(!inF.month||inMonth(x)===inF.month)&&hit(x));
   const cnt=f=>incoming.filter(f).length,mname=m=>m==='none'?'구매일 미입력':m.slice(2,4)+'년 '+(+m.slice(5))+'월';
   const bottles=shown.reduce((a,x)=>a+Math.max(0,x.qty||0),0),total=shown.reduce((a,x)=>a+inAmt(x),0);
   const key=x=>inGroup==='store'?inStore(x):(inMonth(x)==='none'?'':inMonth(x));
@@ -1079,15 +1081,19 @@ function renderIncoming(){
   const nod=x=>!/^\d{4}-\d{2}/.test(x.purchaseDate||''),hasNo=k=>groups[k].some(nod);
   const ks=Object.keys(groups).sort((a,b)=>inGroup==='store'?hasNo(b)-hasNo(a)||last(b).localeCompare(last(a))||a.localeCompare(b):(b==='')-(a==='')||b.localeCompare(a));
   const gname=k=>inGroup==='store'?k:k?k.slice(0,4)+'년 '+(+k.slice(5))+'월 구매':'구매일 미입력';
-  el.innerHTML=`<div class="in-tools"><div class="in-head"><div><b>${bottles}병</b> · ${shown.length}종${total?' · '+won(total):''}</div>
-      <div class="seg" role="group" aria-label="묶어 보기"><button type="button" data-ingroup="store" aria-pressed="${inGroup==='store'}">구매처별</button><button type="button" data-ingroup="month" aria-pressed="${inGroup==='month'}">구매시기별</button></div></div>
-    <div class="in-filter"><select id="in-store" aria-label="구매처로 거르기"><option value="">구매처 전체</option>${stores.map(v=>`<option value="${esc(v)}"${v===inF.store?' selected':''}>${esc(v)} (${cnt(x=>inStore(x)===v&&(!inF.month||inMonth(x)===inF.month))})</option>`).join('')}</select>
-      <select id="in-month" aria-label="구매한 달로 거르기"><option value="">구매월 전체</option>${months.map(v=>`<option value="${esc(v)}"${v===inF.month?' selected':''}>${esc(mname(v))} (${cnt(x=>inMonth(x)===v&&(!inF.store||inStore(x)===inF.store))})</option>`).join('')}</select>
-      ${inF.store||inF.month?'<button type="button" class="btn small" id="in-clear">전체 보기</button>':''}</div></div>
-    ${shown.length?'':'<div class="blank">조건에 맞는 입고예정 와인이 없습니다.</div>'}
+  const sumHtml=`<b>${bottles}병</b> · ${shown.length}종${total?' · '+won(total):''}`;
+  const bodyHtml=`${shown.length?'':'<div class="blank">조건에 맞는 입고예정 와인이 없습니다.</div>'}
     ${ks.map(k=>{const g=[...groups[k]].sort((a,b)=>nod(b)-nod(a)||String(b.purchaseDate||'').localeCompare(String(a.purchaseDate||''))||(b.createdAt||0)-(a.createdAt||0));const gt=g.reduce((s,x)=>s+inAmt(x),0);
       return`<section class="panel in-group"><div class="in-gh"><h2>${esc(gname(k))}</h2><span>${g.reduce((s,x)=>s+Math.max(0,x.qty||0),0)}병 · ${g.length}종${gt?' · '+won(gt):''}</span></div>
         <div class="rlist">${g.map(x=>`<button type="button" data-incoming="${esc(x.id)}"><span class="in-main"><span class="rn">${esc(inName(x))}</span><span class="in-sub">${(nod(x)?'<b class="nodate">구매일 미입력</b> · ':'')+esc([nod(x)?'':x.purchaseDate.slice(2).replace(/-/g,'.')+(inGroup==='store'?' 구매':''),inGroup==='store'?'':x.store,x.eta?x.eta.slice(5).replace('-','/')+' 도착 예정':'',x.price?'병당 '+priceText(x):''].filter(Boolean).join(' · '))}</span></span><span class="in-qty">${Math.max(0,x.qty||0)}<small>병</small></span></button>`).join('')}</div></section>`}).join('')}`;
+  if(part&&$('#in-body')){$('#in-sum').innerHTML=sumHtml;$('#in-body').innerHTML=bodyHtml;return}
+  el.innerHTML=`<div class="in-tools"><div class="in-head"><div id="in-sum">${sumHtml}</div>
+      <div class="seg" role="group" aria-label="묶어 보기"><button type="button" data-ingroup="store" aria-pressed="${inGroup==='store'}">구매처별</button><button type="button" data-ingroup="month" aria-pressed="${inGroup==='month'}">구매시기별</button></div></div>
+    <div class="in-filter"><select id="in-store" aria-label="구매처로 거르기"><option value="">구매처 전체</option>${stores.map(v=>`<option value="${esc(v)}"${v===inF.store?' selected':''}>${esc(v)} (${cnt(x=>inStore(x)===v&&(!inF.month||inMonth(x)===inF.month))})</option>`).join('')}</select>
+      <select id="in-month" aria-label="구매한 달로 거르기"><option value="">구매월 전체</option>${months.map(v=>`<option value="${esc(v)}"${v===inF.month?' selected':''}>${esc(mname(v))} (${cnt(x=>inMonth(x)===v&&(!inF.store||inStore(x)===inF.store))})</option>`).join('')}</select>
+      ${inF.store||inF.month?'<button type="button" class="btn small" id="in-clear">전체 보기</button>':''}</div>
+    <input type="search" id="in-q" placeholder="와인명, 생산자, 구매처 검색" autocomplete="off" aria-label="입고예정 검색" value="${esc(inF.q)}"></div>
+    <div id="in-body" class="wrap">${bodyHtml}</div>`;
 }
 function openIncoming(id){
   const x=incoming.find(y=>y.id===id);if(!x)return closeSheet();
@@ -2043,7 +2049,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:79,date:'2026-12-05',notes:[
+const BUILD={n:80,date:'2026-12-06',notes:[
+  '입고예정 탭에 검색창',
   '기록 탭의 마신 기록 타일을 누르면 마신 기록으로 이동, 병수·금액 표시',
   '설정에 버전과 최근 반영 내용 표시, 최신 버전 확인',
   '바로 마시기: 등록과 동시에 1병 차감·마신 기록 생성',
@@ -2156,7 +2163,8 @@ $('#add-btn').addEventListener('click',()=>{drinkNowAt=0;openForm()});
 $('#q').addEventListener('input',e=>{F.q=e.target.value;renderCellar()});
 $('#sort').addEventListener('change',e=>{F.sort=e.target.value;renderCellar()});
 $('#incoming').addEventListener('change',e=>{if(e.target.id==='in-store'){inF.store=e.target.value;renderIncoming()}else if(e.target.id==='in-month'){inF.month=e.target.value;renderIncoming()}});
-$('#incoming').addEventListener('click',e=>{if(e.target.closest('#in-direct')){openDirect();return}if(e.target.closest('#in-clear')){inF.store='';inF.month='';renderIncoming()}});
+$('#incoming').addEventListener('click',e=>{if(e.target.closest('#in-direct')){openDirect();return}if(e.target.closest('#in-clear')){inF.store='';inF.month='';inF.q='';renderIncoming()}});
+$('#incoming').addEventListener('input',e=>{if(e.target.id==='in-q'){inF.q=e.target.value;renderIncoming(true)}});
 $('#country').addEventListener('change',e=>{F.country=e.target.value;renderCellar()});
 $('#grape').addEventListener('change',e=>{F.grape=e.target.value;renderCellar()});
 $('#band').addEventListener('change',e=>{F.band=e.target.value;renderCellar()});

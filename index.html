@@ -607,7 +607,9 @@ let wines=[],drinks=[],incoming=[]; /* incoming: 사 두고 도착을 기다리�
 const F={q:'',style:'',country:'',grape:'',band:'',loc:'',state:'',producer:'',wname:'',sort:'recent',empty:false};
 function resetF(){Object.assign(F,{q:'',style:'',country:'',grape:'',band:'',loc:'',state:'',producer:'',wname:'',sort:'recent',empty:false})}
 /* 생산자·와인명 비교용: 악센트·대소문자·기호 차이는 무시 */
-const nkey=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9가-힣]/g,'');
+/* 검색: 띄어 쓴 단어가 순서와 상관없이 모두 들어 있으면 찾는다("comtes 2011" → 2011 Taittinger Comtes de Champagne). 악센트·대소문자는 무시 */
+function qHit(q,parts){const t=String(q||'').split(/\s+/).map(nkey).filter(Boolean);if(!t.length)return true;const hay=nkey(parts.join(' '));return t.every(k=>hay.includes(k))}
+const nkey=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').normalize('NFC').toLowerCase().replace(/[^a-z0-9가-힣]/g,'');
 /* 조회 조건은 새로고침(화면을 당겨 내리기)해도 유지한다. 앱을 완전히 닫았다 열면 처음 상태로 돌아간다 */
 try{const f=JSON.parse(sessionStorage.getItem('cellar.filter')||'null');if(f&&typeof f==='object')for(const k of Object.keys(F))if(typeof f[k]===typeof F[k])F[k]=f[k]}catch(_){}
 function keepFilter(){try{sessionStorage.setItem('cellar.filter',JSON.stringify(F))}catch(_){}}
@@ -917,7 +919,7 @@ function renderCellar(){
     if(F.band==='none'){if(w.marketKRW)return false}
     else if(F.band){const[lo,hi]=F.band.split('-').map(Number),m=w.marketKRW;if(!m||!(m>lo)||(hi&&m>hi))return false} /* 현재 시세 기준: 시세가 없는 와인은 금액대에서 빠진다 */
     if(F.state){const st=winState(w);if(!st||st[1]!==F.state||!((w.qty||0)>0))return false}
-    if(q){const hay=[w.name,w.producer,w.vintage,w.country,w.region,w.appellation,w.grape,w.classification,w.store,w.location].join(' ').toLowerCase();if(!hay.includes(q))return false}
+    if(q&&!qHit(q,[w.vintage,w.producer,w.name,w.country,w.region,w.appellation,w.grape,w.classification,w.store,w.location,w.style]))return false;
     return true;
   });
   const big=1e15;
@@ -999,7 +1001,7 @@ function openGroup(key){
 
 /* ---------- 이름 통일 추천: 같은 빈티지·용량인데 이름 표기만 조금 다른 와인을 찾아, 어느 표기로 맞출지 고르게 한다 ---------- */
 const NAME_STOP=new Set(['chateau','ch','domaine','dom','dme','maison','tenuta','bodega','bodegas','weingut','cantina','azienda','agricola','the','de','du','des','la','le','les','di','del','della','et','and','vin','wine','wines']);
-const nameTok=w=>[...new Set(String([w.producer,w.name].join(' ')).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9가-힣]+/g,' ').trim().split(' ').filter(t=>t&&!NAME_STOP.has(t)))];
+const nameTok=w=>[...new Set(String([w.producer,w.name].join(' ')).normalize('NFD').replace(/[̀-ͯ]/g,'').normalize('NFC').toLowerCase().replace(/[^a-z0-9가-힣]+/g,' ').trim().split(' ').filter(t=>t&&!NAME_STOP.has(t)))];
 function lev1(a,b){if(a===b)return true;if(Math.abs(a.length-b.length)>1||Math.min(a.length,b.length)<5)return false;let i=0,j=0,d=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++}else{if(++d>1)return false;if(a.length>b.length)i++;else if(b.length>a.length)j++;else{i++;j++}}}return d+(a.length-i)+(b.length-j)<=1}
 /* 단어 하나가 비슷한지: 한 글자 차이, 긴 단어의 두 글자 차이, 한쪽이 다른 쪽의 앞부분(Roche·Roches, Mont·Montrose) */
 function lev(a,b){const m=a.length,n=b.length;let p=[...Array(n+1).keys()];for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
@@ -1069,7 +1071,7 @@ function renderIncoming(part){ /* part: 검색어를 치는 중에는 검색 칸
   /* 구매처·구매월 조건: 고를 수 있는 값은 실제 항목에서 뽑고, 사라진 값이 골라져 있으면 푼다 */
   const stores=[...new Set(incoming.map(inStore))].sort((a,b)=>a.localeCompare(b)),months=[...new Set(incoming.map(inMonth))].sort((a,b)=>(b==='none')-(a==='none')||b.localeCompare(a));
   if(inF.store&&!stores.includes(inF.store))inF.store='';if(inF.month&&!months.includes(inF.month))inF.month='';
-  const q=nkey(inF.q),hit=x=>!q||nkey([x.vintage,x.producer,x.name,x.store,x.region,x.grape].join(' ')).includes(q);
+  const hit=x=>qHit(inF.q,[x.vintage,x.producer,x.name,x.store,x.region,x.grape]);
   const shown=incoming.filter(x=>(!inF.store||inStore(x)===inF.store)&&(!inF.month||inMonth(x)===inF.month)&&hit(x));
   const cnt=f=>incoming.filter(f).length,mname=m=>m==='none'?'구매일 미입력':m.slice(2,4)+'년 '+(+m.slice(5))+'월';
   const bottles=shown.reduce((a,x)=>a+Math.max(0,x.qty||0),0),total=shown.reduce((a,x)=>a+inAmt(x),0);
@@ -1119,7 +1121,7 @@ function openArrive(fresh){
 function renderArrive(){
   const el=$('#arr-list');if(!el)return;
   const q=($('#arr-q').value||'').trim().toLowerCase();
-  const rows=incoming.filter(x=>!q||[x.name,x.producer,x.vintage,x.store].join(' ').toLowerCase().includes(q))
+  const rows=incoming.filter(x=>qHit(q,[x.vintage,x.producer,x.name,x.store]))
     .sort((a,b)=>(arrHits.includes(b.id))-(arrHits.includes(a.id))||arrHits.indexOf(a.id)-arrHits.indexOf(b.id)||String(b.purchaseDate||'').localeCompare(String(a.purchaseDate||''))||(b.createdAt||0)-(a.createdAt||0));
   el.innerHTML=rows.length?rows.map(x=>`<button type="button" class="pick${arrHits.includes(x.id)?' hit':''}" data-act="arr-pick" data-id="${esc(x.id)}"><span>${esc(inName(x))}</span><small>${arrHits.includes(x.id)?'라벨과 비슷 · ':''}${esc([x.store,x.purchaseDate?x.purchaseDate.slice(2).replace(/-/g,'.')+' 구매':''].filter(Boolean).join(' · ')||'구매처 미입력')} · ${Math.max(0,x.qty||0)}병</small></button>`).join('')
     :`<div class="blank">${incoming.length?'검색에 맞는 입고예정 와인이 없습니다.':'입고예정인 와인이 없습니다. 홈의 직구등록으로 먼저 등록하세요.'}</div>`;
@@ -1504,7 +1506,7 @@ async function scan(){
     st.textContent=(n>1?`사진 ${n}장으로 읽은 내용을 채웠습니다.`:'인식한 내용을 채웠습니다.')+' 빈티지 등 빠진 정보가 있으면 다른 면(뒷면, 병목)을 더 찍으면 함께 읽습니다.';
   }catch(e){if($('#scan-status'))$('#scan-status').textContent=aiMsg(e)+' 직접 입력해도 됩니다.'}
 }
-const sameKey=w=>[w.producer,w.name].map(x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9가-힣]/g,'')).join('|')+'|'+(w.vintage==null||w.vintage===''?'NV':w.vintage)+'|'+(w.size||750);
+const sameKey=w=>[w.producer,w.name].map(x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').normalize('NFC').toLowerCase().replace(/[^a-z0-9가-힣]/g,'')).join('|')+'|'+(w.vintage==null||w.vintage===''?'NV':w.vintage)+'|'+(w.size||750);
 function sameWine(w){ /* 같은 와인이 여러 항목이면 구매처·가격이 같은 항목, 그다음 최근 항목 */
   const k=sameKey(w),c=wines.filter(x=>sameKey(x)===k);
   return c.sort((a,b)=>((b.store||'')===(w.store||''))-((a.store||'')===(w.store||''))||((b.price??null)===(w.price??null))-((a.price??null)===(w.price??null))||(b.createdAt||0)-(a.createdAt||0))[0]||null;
@@ -2020,7 +2022,7 @@ function openPicker(mode){
 function renderPick(){
   const q=($('#pick-q').value||'').trim().toLowerCase();
   const rank=w=>{const st=winState(w);return st&&st[1]==='now'?0:1};
-  const rows=wines.filter(w=>(w.qty||0)>0&&(!q||[w.name,w.producer,w.vintage,w.region,w.location].join(' ').toLowerCase().includes(q)))
+  const rows=wines.filter(w=>(w.qty||0)>0&&qHit(q,[w.vintage,w.producer,w.name,w.region,w.location]))
     .sort((a,b)=>rank(a)-rank(b)||(b.createdAt||0)-(a.createdAt||0));
   $('#pick-list').innerHTML=rows.length?rows.slice(0,40).map(w=>`<button type="button" class="pick" data-act="pickwine" data-id="${esc(w.id)}"><span>${w.vintage?esc(w.vintage)+' ':''}${esc(title(w))}</span><small>${esc(locText(w)||'위치 미지정')} · ${w.qty}병</small></button>`).join('')+(rows.length>40?'<p class="hint">검색어를 넣으면 더 좁혀 볼 수 있습니다.</p>':'')
     :'<div class="blank">고를 수 있는 와인이 없습니다.</div>';
@@ -2049,7 +2051,9 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:80,date:'2026-12-06',notes:[
+const BUILD={n:81,date:'2026-12-06',notes:[
+  '검색: 띄어 쓴 단어가 순서와 상관없이 모두 들어 있으면 찾음(모든 검색창)',
+  '한글 이름 와인이 서로 같은 와인으로 묶이던 문제 수정',
   '입고예정 탭에 검색창',
   '기록 탭의 마신 기록 타일을 누르면 마신 기록으로 이동, 병수·금액 표시',
   '설정에 버전과 최근 반영 내용 표시, 최신 버전 확인',

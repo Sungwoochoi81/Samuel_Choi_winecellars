@@ -64,8 +64,8 @@ main{flex:1;overflow-y:auto;padding:0 16px 20px;min-height:0}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .sgl{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .dot{width:8px;height:8px;border-radius:50%;flex:none}
-.row4{display:grid;grid-template-columns:1fr 1fr 1fr 1.35fr;gap:6px}
-.row4 select{min-width:0;width:100%;border:1px solid var(--line);background:var(--surface);border-radius:3px;padding:8px 2px 8px 8px;font-size:13px;min-height:40px;text-overflow:ellipsis}
+.row4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1.5fr;gap:5px}
+.row4 select{min-width:0;width:100%;border:1px solid var(--line);background:var(--surface);border-radius:3px;padding:8px 0 8px 7px;font-size:13px;min-height:40px;text-overflow:ellipsis}
 .row2{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .row2 select{flex:1 1 30%;min-width:104px;border:1px solid var(--line);background:var(--surface);border-radius:3px;padding:8px 10px;font-size:14px;min-height:40px}
 .ask{border:1px solid var(--line);background:var(--surface);border-radius:3px;padding:4px 12px;margin:0;min-width:0;display:flex;flex-direction:column}
@@ -344,7 +344,7 @@ h1{font-size:19px;font-weight:700;white-space:nowrap;letter-spacing:-.02em}
 .nopt input{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--accent)}
 .nopt span{min-width:0;display:flex;flex-direction:column;gap:1px;overflow-wrap:anywhere}
 .nopt small{font-size:11.5px;color:var(--muted)}
-.tapf[data-fcountry],.tapf[data-fregion]{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--ink) 22%,transparent)}
+.tapf[data-fcountry],.tapf[data-fregion],.tapf[data-floc]{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--ink) 22%,transparent)}
 .w-prod[data-producer]{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--ink) 28%,transparent)}
 .prod-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;padding:12px 4px 2px;background:none;border:0;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
 .prod-head:first-child{padding-top:2px}
@@ -533,6 +533,7 @@ nav a[aria-current=page]{color:var(--ink);border-top-color:var(--gold)}
           <option value="500000-">50만 초과</option>
           <option value="none">시세 없음</option>
         </select>
+        <select id="loc" aria-label="보관 위치(창고)"></select>
         <select id="sort" aria-label="정렬">
           <option value="recent">최근 등록순</option>
           <option value="changed">정보 변경순</option>
@@ -910,11 +911,14 @@ function renderCellar(){
   const cs=ranked([],w=>w.country);
   if(F.country&&!cs.includes(F.country))F.country='';
   $('#country').innerHTML='<option value="">국가</option>'+cs.map(c=>`<option value="${esc(c)}"${c===F.country?' selected':''}>${esc(withFlag(c))}</option>`).join('');
-  const ls=locList();if(F.loc&&!ls.includes(F.loc))F.loc='';
+  const ls=locList();if(F.loc&&F.loc!=='none'&&!ls.includes(F.loc))F.loc='';
+  /* 창고(보관 위치)로 거르기: 재고가 있는 병수를 함께 보여 준다. 'none'은 위치를 적지 않은 와인 */
+  {const cnt=l=>wines.filter(w=>(w.qty||0)>0&&(w.location||'')===l).reduce((a,w)=>a+w.qty,0),noLoc=cnt('');
+   $('#loc').innerHTML='<option value="">창고</option>'+ls.map(l=>`<option value="${esc(l)}"${l===F.loc?' selected':''}>${esc(l)} (${cnt(l)})</option>`).join('')+(noLoc||F.loc==='none'?`<option value="none"${F.loc==='none'?' selected':''}>위치 미지정 (${noLoc})</option>`:'')}
   const gs=ranked([],grapesOf);if(F.grape&&!gs.includes(F.grape))F.grape='';
   $('#grape').innerHTML='<option value="">품종</option>'+gs.map(c=>`<option value="${esc(c)}"${c===F.grape?' selected':''}>${esc(gAbbr(c))}</option>`).join('');
   $('#band').value=F.band;
-  $('#statebar').hidden=!F.state&&!F.loc&&!F.producer&&!F.region;$('#state-text').textContent=[F.region?F.region+' 지역 와인':'',F.producer?F.producer+(F.wname&&F.wname!==F.producer?' '+F.wname:'')+'의 와인':'',F.loc?F.loc+'에 있는 와인':'',F.state==='now'?'지금 마실 때인 와인':F.state==='wait'?'숙성 중인 와인':''].filter(Boolean).join(' · ')+'만 보는 중';
+  $('#statebar').hidden=!F.state&&!F.producer&&!F.region;$('#state-text').textContent=[F.region?F.region+' 지역 와인':'',F.producer?F.producer+(F.wname&&F.wname!==F.producer?' '+F.wname:'')+'의 와인':'',F.state==='now'?'지금 마실 때인 와인':F.state==='wait'?'숙성 중인 와인':''].filter(Boolean).join(' · ')+'만 보는 중';
   const list=$('#list');
   if(!loaded){return}
   const q=F.q.trim().toLowerCase();
@@ -924,7 +928,7 @@ function renderCellar(){
     if(F.country&&w.country!==F.country)return false;
     if(F.region&&nkey(w.region)!==nkey(F.region))return false;
     if(F.grape&&!grapesOf(w).includes(F.grape))return false;
-    if(F.loc&&w.location!==F.loc)return false;
+    if(F.loc&&(F.loc==='none'?!!w.location:w.location!==F.loc))return false;
     if(F.producer&&nkey(w.producer)!==nkey(F.producer))return false;
     if(F.wname&&nkey(w.name)!==nkey(F.wname))return false;
     if(F.band==='none'){if(w.marketKRW)return false}
@@ -955,7 +959,7 @@ function renderCellar(){
   /* 같은 와인(생산자·와인명·빈티지·용량이 같음)이 보관 위치 등만 달라 여러 항목이면 목록에서는 한 줄로 묶어 보여 준다. 데이터는 합치지 않는다 */
   const groups=[],byKey={};
   for(const w of rows){const k=sameKey(w);if(byKey[k])byKey[k].push(w);else groups.push(byKey[k]=[w])}
-  $('#count').textContent=wines.length?`${bottles}병 · ${groups.length}종`:'';
+  $('#count').textContent=wines.length?`${F.loc?(F.loc==='none'?'위치 미지정':F.loc)+' · ':''}${bottles}병 · ${groups.length}종`:''; /* 창고를 골랐으면 어느 창고인지 함께(선택 칸은 좁아서 이름이 잘린다) */
   if(!wines.length){list.innerHTML='<div class="blank"><strong>아직 등록한 와인이 없습니다</strong>위의 ＋ 와인 추가를 눌러 라벨을 촬영하거나 직접 입력해 보세요.</div>';return}
   if(!rows.length){list.innerHTML='<div class="blank">조건에 맞는 와인이 없습니다.</div>';return}
   /* 생산자별 보기: 생산자마다 머리줄을 두고 그 아래에 와인을 모은다 */
@@ -981,7 +985,7 @@ function renderCellar(){
     const pic=g.find(x=>thumbs[x.id])||w,sc=g.find(x=>scoreLine(x))||w,ai=g.find(x=>aiStatus(x));
     return head+`<button type="button" class="wine${out?' empty':''}" ${many?`data-group="${esc(sameKey(w))}"`:`data-wine="${esc(w.id)}"`}>
       <span class="thumb" style="--c:${styleVar(w.style)}">${imgTag(pic.id)||GLASS}</span>
-      <span class="w-main"><span class="w-top"><span class="w-vint${w.vintage?'':' nv'}">${w.vintage?esc(w.vintage):'NV'}</span>${st&&!out?`<span class="pill ${st[1]}">${st[0]}</span>`:''}${ai?`<span class="pill ai">AI 해설 ${aiStatus(ai)}</span>`:''}${locTxt?`<span class="w-loc">${esc(locTxt)}</span>`:''}${scoreLine(sc)?`<span class="w-sc">${scoreLine(sc)}</span>`:''}</span>
+      <span class="w-main"><span class="w-top"><span class="w-vint${w.vintage?'':' nv'}">${w.vintage?esc(w.vintage):'NV'}</span>${st&&!out?`<span class="pill ${st[1]}">${st[0]}</span>`:''}${ai?`<span class="pill ai">AI 해설 ${aiStatus(ai)}</span>`:''}${locTxt?`<span class="w-loc${!many&&w.location&&F.loc!==w.location?' tapf" data-floc="'+esc(w.location):''}">${esc(locTxt)}</span>`:''}${scoreLine(sc)?`<span class="w-sc">${scoreLine(sc)}</span>`:''}</span>
         <span class="w-name">${tt}</span>
         ${sub?`<span class="w-sub">${sub}</span>`:''}
         ${price||market?`<span class="w-meta">${qty>1?`<span class="price">${many&&g.filter(x=>x.price).some(x=>x.price!==price)?'병당 평균':'병당'}</span>`:''}${price?`<span class="price">구매 ${won(price)}</span>`:''}${market?`<span class="price">시세 ${won(market)}</span>`:''}</span>`:''}
@@ -2100,7 +2104,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:85,date:'2026-12-06',notes:[
+const BUILD={n:86,date:'2026-12-08',notes:[
+  '셀러에 창고(보관 위치) 필터, 목록의 위치를 눌러도 조회',
   '보관 위치를 옮긴 기록을 와인 상세에 표시',
   '구매가 입력 칸에 천 단위 쉼표',
   '셀러 목록에서 국기·지역을 누르면 그 국가·지역만 조회',
@@ -2228,6 +2233,7 @@ $('#incoming').addEventListener('input',e=>{if(e.target.id==='in-q'){inF.q=e.tar
 $('#country').addEventListener('change',e=>{F.country=e.target.value;renderCellar()});
 $('#grape').addEventListener('change',e=>{F.grape=e.target.value;renderCellar()});
 $('#band').addEventListener('change',e=>{F.band=e.target.value;renderCellar()});
+$('#loc').addEventListener('change',e=>{F.loc=e.target.value;renderCellar()});
 $('#sheet').addEventListener('input',e=>{
   if(e.target.id==='pick-q'){renderPick();return}
   if(e.target.id==='arr-q'){renderArrive();return}
@@ -2268,6 +2274,7 @@ document.querySelector('main').addEventListener('click',e=>{
     return}
   const g=e.target.closest('[data-goloc]');if(g){F.loc=g.dataset.goloc;F.state='';goCellar();return}
   if(e.target.id==='name-hint-btn'){openNames();return}
+  const fl2=e.target.closest('#list [data-floc]');if(fl2){F.loc=fl2.dataset.floc;renderCellar();scrollTo(0,0);return}
   const fc=e.target.closest('#list [data-fcountry]');if(fc){F.country=fc.dataset.fcountry;renderCellar();scrollTo(0,0);return}
   const fr=e.target.closest('#list [data-fregion]');if(fr){F.region=fr.dataset.fregion;renderCellar();scrollTo(0,0);return}
   const pr=e.target.closest('#list [data-producer]');

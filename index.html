@@ -1331,7 +1331,8 @@ function sheet(head,body){
 }
 const sheetStack=[];let nextScr=null,armed=false,backing=false,afterBack=null;
 let justAdded=null; /* 방금 등록한 와인: 그 상세 화면에 '추가 등록' 띠를 보여 준다 */
-function hideSheet(){$('#sheet').hidden=true;$('#sheet').innerHTML='';sheetStack.length=0;justAdded=null}
+let justArrive=false; /* 방금 등록이 입고 등록이었으면, 띠에서 일반 등록이 아니라 입고 등록을 이어 가게 한다 */
+function hideSheet(){$('#sheet').hidden=true;$('#sheet').innerHTML='';sheetStack.length=0;justAdded=null;justArrive=false}
 function closeSheet(){hideSheet();if(armed&&!backing){backing=true;history.back()}}
 window.addEventListener('popstate',()=>{
   if(backing){ /* 앱이 스스로 화면을 닫으며 되돌린 경우 */
@@ -1610,7 +1611,7 @@ async function saveWine(form){
     const now=!!(document.querySelector('[name=f-now]:checked')||{}).value;
     if(mode==='batch'){batchDone(+id,'saved',`기존 항목에 ${w.qty}병을 더했습니다.`);return}
     if(form.dataset.next==='cam'&&!now){nextShot(mode,`기존 항목에 ${w.qty}병을 더했습니다.`);return}
-    sheetStack.length=0;justAdded=now?null:merge.id;
+    sheetStack.length=0;justAdded=now?null:merge.id;justArrive=mode==='arrive';
     if(now){let did=null;try{did=await drinkNow(merge.id)}catch(_){}
       if(did){openDrink(null,did);toast(`기존 항목에 ${w.qty}병을 더하고, 1병을 마신 것으로 기록했습니다. 시음 메모는 지금 적거나 나중에 적어도 됩니다.`)}else{openDrink(merge.id);toast('등록했지만 마신 기록을 만들지 못했습니다. 저장을 눌러 주세요.')}
       return}
@@ -1628,7 +1629,7 @@ async function saveWine(form){
       queueAi(wid);nextShot(mode,'Cellars에 등록했습니다.');return;
     }
     sheetStack.length=0;
-    justAdded=now?null:wid;
+    justAdded=now?null:wid;justArrive=mode==='arrive';
     let nowDid=null;if(now){try{nowDid=await drinkNow(wid)}catch(_){}}
     if(now&&nowDid)openDrink(null,nowDid);else if(now)openDrink(wid);else openWine(wid); /* 등록하면 바로 상세 화면으로: AI 해설과 시세가 준비되는 대로 여기에 나타난다 */
     toast(now&&nowDid?'등록하고 1병을 마신 것으로 기록했습니다. 시음 메모는 지금 적거나 나중에 적어도 됩니다.':now?'셀러에 등록했습니다. 저장을 눌러야 1병이 차감됩니다.':!getCfg().key?'셀러에 등록했습니다. 설정에 API 키를 넣으면 AI 해설이 자동으로 붙습니다.':navigator.onLine===false?'셀러에 등록했습니다. 인터넷에 연결되면 AI 해설이 자동으로 붙습니다.':'셀러에 등록했습니다. AI 해설과 시세가 준비되면 이 화면에 나타납니다.');
@@ -1746,7 +1747,8 @@ function openWine(id,over){
     ${photosOf(id).length>1?`<div class="detail-gal" data-act="photos" data-id="${esc(id)}">${photosOf(id).map((k,i)=>`<img src="${thumbUrl(k)}" alt="사진 ${i+1}">`).join('')}</div>`:thumbs[id]?`<div class="detail-ph" data-act="photos" data-id="${esc(id)}"><img src="${thumbUrl(id)}" alt="사진 크게 보기"></div>`:''}
     <div class="hero"><span class="v">${w.vintage?esc(w.vintage):'NV'}</span><span class="w-meta"><span class="chip" style="min-height:28px;padding:2px 10px">${styleIcon(w.style)}${esc(w.style||'')}</span>${st?`<span class="pill ${st[1]}">${st[0]}</span>`:''}<span>${Math.max(0,w.qty||0)}병 보유</span>${scoreLine(w)?`<span class="hero-sc">${scoreLine(w)}</span>`:''}</span></div>
     ${kinds>1?`<div class="rel"><button type="button" class="btn small" data-act="by-producer" data-id="${esc(id)}">${esc(w.producer)} 와인 ${kinds}종 ›</button>${vert>1&&vert<kinds?`<button type="button" class="btn small" data-act="by-wine" data-id="${esc(id)}">이 와인의 다른 빈티지 ${vert}종 ›</button>`:''}</div>`:''}
-    ${justAdded===id?`<div class="added"><span class="added-t"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>셀러에 등록했습니다. 이어서 등록할까요?</span><div class="acts"><button type="button" class="btn go" data-act="add-more-cam"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>라벨 촬영으로 등록</button><button type="button" class="btn" data-act="add-more">＋ 직접 입력</button></div></div>`:''}
+    ${justAdded===id&&justArrive&&incoming.length?`<div class="added arr"><span class="added-t"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>입고 등록했습니다. 입고예정이 ${incoming.length}건 남았습니다.</span><div class="acts"><button type="button" class="btn go" data-act="arr-more-cam"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>입고 등록 계속하기</button><button type="button" class="btn" data-act="arr-more">목록에서 고르기</button></div></div>`
+    :justAdded===id?`<div class="added"><span class="added-t"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>${justArrive?'입고예정을 모두 처리했습니다. 다른 와인을 등록할까요?':'셀러에 등록했습니다. 이어서 등록할까요?'}</span><div class="acts"><button type="button" class="btn go" data-act="add-more-cam"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>라벨 촬영으로 등록</button><button type="button" class="btn" data-act="add-more">＋ 직접 입력</button></div></div>`:''}
     <div class="acts three">
       <button type="button" class="btn primary" data-act="drink" data-id="${esc(id)}" ${(w.qty||0)>0?'':'disabled'}>마시기</button>
       <button type="button" class="btn" data-act="edit" data-id="${esc(id)}">수정</button>
@@ -2104,7 +2106,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:86,date:'2026-12-08',notes:[
+const BUILD={n:87,date:'2026-12-12',notes:[
+  '입고 등록을 마친 화면에서 입고 등록 계속하기(일반 등록이 아니라 입고예정에서 찾기)',
   '셀러에 창고(보관 위치) 필터, 목록의 위치를 눌러도 조회',
   '보관 위치를 옮긴 기록을 와인 상세에 표시',
   '구매가 입력 칸에 천 단위 쉼표',
@@ -2327,6 +2330,10 @@ $('#sheet').addEventListener('click',async e=>{
   else if(a==='dup-cancel')b.closest('.dup').remove();
   else if(a==='dup-merge'||a==='dup-new'){const f=$('#wine-form');b.closest('.dup').remove();if(f){f.dataset.dup=a==='dup-new'?'new':'merge:'+id;await saveWine(f);if(f.isConnected)delete f.dataset.dup}}
   else if(a==='add-more'){justAdded=null;sheetStack.length=0;openForm()}
+  else if(a==='arr-more'||a==='arr-more-cam'){ /* 입고 등록 이어 가기: 입고예정에서 찾는 화면으로. 촬영을 골랐으면 바로 카메라 */
+    justAdded=null;justArrive=false;sheetStack.length=0;openArrive();
+    if(a==='arr-more-cam'){const f=$('#arr-file');if(f&&getCfg().key)f.click();else if($('#arr-status'))$('#arr-status').textContent='설정에서 API 키를 넣으면 라벨로 찾을 수 있습니다. 지금은 아래 목록에서 골라 주세요.'}
+  }
   else if(a==='add-more-cam'){closeSheet();$('#cam-direct').click()}
   else if(a==='drink-new'){drinkNowAt=Date.now();openForm()}
   else if(a==='drink-new-cam'){drinkNowAt=Date.now();$('#cam-direct').click()}

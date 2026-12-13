@@ -409,6 +409,10 @@ h1{font-size:19px;font-weight:700;white-space:nowrap;letter-spacing:-.02em}
 a.tile{text-decoration:none;color:inherit;cursor:pointer}
 .hist-sum{font-size:14px;color:var(--muted);padding:2px 2px 0}
 .hist-sum b{color:var(--ink);font-size:16px}
+.hist-mh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:10px 2px 0;border-top:1px solid var(--line);margin-top:4px}
+.hist-filter+.hist-mh{border-top:0;margin-top:0;padding-top:4px}
+.hist-mh h2{margin:0;font-size:15px;font-weight:600}
+.hist-mh span{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .log-price{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 #crash{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:60;background:var(--surface);color:var(--ink);border:1px solid var(--bad);border-radius:4px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.45;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 #crash b{color:var(--bad)}
@@ -1251,19 +1255,36 @@ function commitDraft(){
   if(route()==='incoming')render();else go('incoming');
 }
 
+const hF={year:'',month:''}; /* 마신 기록 조회 조건: 연도(YYYY 또는 'none'), 월(YYYY-MM) */
 function renderHistory(){
   const el=$('#hist');
   if(!loaded){el.innerHTML='<div class="blank">불러오는 중입니다…</div>';return}
   if(!drinks.length){el.innerHTML='<div class="blank"><strong>마신 기록이 없습니다</strong>셀러에서 와인을 고르고 마시기를 누르면 날짜, 장소, 자리, 시음기가 여기에 쌓입니다.</div>';return}
-  const rows=[...drinks].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||(b.createdAt||0)-(a.createdAt||0));
-  /* 맨 위에 마신 병수와 그 와인들의 구매가 합계 */
-  const priced=drinks.filter(d=>d.price!=null),spent=priced.reduce((a,d)=>a+(+d.price||0),0);
-  el.innerHTML=`<div class="hist-sum"><b>${drinks.length}병</b>${priced.length?` · 구매가 합계 ${won(spent)}${priced.length<drinks.length?` <small>(${priced.length}병 기준)</small>`:''}`:''}</div>`+rows.map(d=>`<button type="button" class="log${thumbs['d:'+d.id]?' has-ph':''}" data-drink="${esc(d.id)}">${thumbs['d:'+d.id]?`<img class="log-ph" src="${thumbUrl('d:'+d.id)}" alt="" decoding="async">`:''}
+  /* 연·월로 거르고, 월마다 머리줄(병수·구매가 합계)을 두어 묶어 보여 준다. 날짜가 없는 기록은 '날짜 미입력' */
+  const ym=d=>/^\d{4}-\d{2}/.test(d.date||'')?d.date.slice(0,7):'none';
+  const years=[...new Set(drinks.map(d=>ym(d)==='none'?'none':ym(d).slice(0,4)))].sort((a,b)=>(a==='none')-(b==='none')||b.localeCompare(a));
+  if(hF.year&&!years.includes(hF.year))hF.year='';
+  const inYear=d=>!hF.year||(ym(d)==='none'?'none':ym(d).slice(0,4))===hF.year;
+  const months=[...new Set(drinks.filter(inYear).map(ym))].filter(m=>m!=='none').sort((a,b)=>b.localeCompare(a));
+  if(hF.month&&!months.includes(hF.month))hF.month='';
+  const shown=drinks.filter(d=>inYear(d)&&(!hF.month||ym(d)===hF.month));
+  const rows=[...shown].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||(b.createdAt||0)-(a.createdAt||0));
+  const sum=list=>{const p=list.filter(d=>d.price!=null);return{n:list.length,p:p.length,amt:p.reduce((a,d)=>a+(+d.price||0),0)}};
+  const sumTxt=o=>`${o.n}병${o.p?` · ${won(o.amt)}${o.p<o.n?` (${o.p}병 기준)`:''}`:''}`;
+  const all=sum(shown),cnt=f=>drinks.filter(f).length;
+  const mname=m=>m==='none'?'날짜 미입력':m.slice(0,4)+'년 '+(+m.slice(5))+'월';
+  const row=d=>`<button type="button" class="log${thumbs['d:'+d.id]?' has-ph':''}" data-drink="${esc(d.id)}">${thumbs['d:'+d.id]?`<img class="log-ph" src="${thumbUrl('d:'+d.id)}" alt="" decoding="async">`:''}
     <span class="log-top"><span>${esc([d.date,d.place,d.occasion].filter(Boolean).join(' · '))}</span>${d.score?`<span class="score">${esc(d.score)}점</span>`:''}</span>
     ${d.price!=null?`<span class="log-price">1병 · ${won(d.price)}</span>`:''}
     <span class="w-name">${d.vintage?esc(d.vintage)+' ':''}${esc(d.title||'')}</span>
     ${d.note?`<span class="log-note">${esc(d.note)}</span>`:''}
-  </button>`).join('');
+  </button>`;
+  const groups=[];for(const d of rows){const k=ym(d);if(!groups.length||groups[groups.length-1].k!==k)groups.push({k,list:[]});groups[groups.length-1].list.push(d)}
+  el.innerHTML=`<div class="hist-sum"><b>${all.n}병</b>${all.p?` · 구매가 합계 ${won(all.amt)}${all.p<all.n?` <small>(${all.p}병 기준)</small>`:''}`:''}</div>
+    <div class="in-filter hist-filter"><select id="h-year" aria-label="연도로 거르기"><option value="">연도 전체</option>${years.map(y=>`<option value="${y}"${y===hF.year?' selected':''}>${y==='none'?'날짜 미입력':y+'년'} (${cnt(d=>(ym(d)==='none'?'none':ym(d).slice(0,4))===y)})</option>`).join('')}</select>
+      <select id="h-month" aria-label="월로 거르기"><option value="">월 전체</option>${months.map(m=>`<option value="${m}"${m===hF.month?' selected':''}>${hF.year?(+m.slice(5))+'월':m.slice(2,4)+'년 '+(+m.slice(5))+'월'} (${cnt(d=>ym(d)===m)})</option>`).join('')}</select>
+      ${hF.year||hF.month?'<button type="button" class="btn small" id="h-clear">전체 보기</button>':''}</div>`
+    +groups.map(g=>`<div class="hist-mh"><h2>${esc(mname(g.k))}</h2><span>${esc(sumTxt(sum(g.list)))}</span></div>`+g.list.map(row).join('')).join('');
 }
 function tally(key){const m={};for(const w of wines){const q=Math.max(0,w.qty||0);if(!q)continue;const k=w[key]||'미분류';m[k]=(m[k]||0)+q}return Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,7)}
 function bars(h,rows){
@@ -2112,7 +2133,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:88,date:'2026-12-12',notes:[
+const BUILD={n:89,date:'2026-12-13',notes:[
+  '마신 기록을 월별로 묶어 보여 주고 연도·월로 거르기',
   '시음 기록에 구매가 칸(사서 바로 마신 와인의 금액 기록)',
   '입고 등록을 마친 화면에서 입고 등록 계속하기(일반 등록이 아니라 입고예정에서 찾기)',
   '셀러에 창고(보관 위치) 필터, 목록의 위치를 눌러도 조회',
@@ -2244,6 +2266,8 @@ $('#country').addEventListener('change',e=>{F.country=e.target.value;renderCella
 $('#grape').addEventListener('change',e=>{F.grape=e.target.value;renderCellar()});
 $('#band').addEventListener('change',e=>{F.band=e.target.value;renderCellar()});
 $('#loc').addEventListener('change',e=>{F.loc=e.target.value;renderCellar()});
+$('#hist').addEventListener('change',e=>{if(e.target.id==='h-year'){hF.year=e.target.value;hF.month='';renderHistory()}else if(e.target.id==='h-month'){hF.month=e.target.value;renderHistory()}});
+$('#hist').addEventListener('click',e=>{if(e.target.closest('#h-clear')){hF.year='';hF.month='';renderHistory()}});
 $('#sheet').addEventListener('input',e=>{
   if(e.target.id==='pick-q'){renderPick();return}
   if(e.target.id==='arr-q'){renderArrive();return}

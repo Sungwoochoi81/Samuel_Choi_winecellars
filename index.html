@@ -554,7 +554,7 @@ nav a[aria-current=page]{color:var(--ink);border-top-color:var(--gold)}
         </select>
       </div>
       <div class="statebar" id="statebar" hidden><span id="state-text"></span><button type="button" class="btn small" id="state-clear">전체 보기</button></div>
-      <div class="countrow"><div class="count" id="count"></div><label class="check"><input type="checkbox" id="show-empty"> 다 마신 와인 포함</label></div>
+      <div class="countrow"><div class="count" id="count"></div></div>
     </div>
     <div class="statebar" id="name-hint" hidden></div>
     <div class="list" id="list"><div class="blank" id="loadnote">셀러를 불러오는 중입니다…</div></div>
@@ -690,8 +690,10 @@ const locList=()=>ranked(LOCS,w=>w.location);
 const locText=w=>w.location||'';
 
 /* ---------- storage: this phone only ---------- */
-const KEY='cellar.v1',CKEY='cellar.cfg',DEF={key:'',model:'claude-sonnet-5-5',web:true};
+const KEY='cellar.v1',CKEY='cellar.cfg',DEF={key:'',model:'claude-opus-5-5',web:true};
 function getCfg(){try{return Object.assign({},DEF,JSON.parse(localStorage.getItem(CKEY)||'{}'))}catch(_){return{...DEF}}}
+/* 모델을 Opus 5.5로 올린다(한 번만). 폰에 저장된 예전 모델 값이 기본값보다 먼저 쓰이므로 저장된 값도 바꿔 준다. 그 뒤 설정에서 직접 바꾼 값은 건드리지 않는다 */
+try{const c=JSON.parse(localStorage.getItem(CKEY)||'null');if(c&&c.mig!=='opus-5-5'){c.model='claude-opus-5-5';c.mig='opus-5-5';localStorage.setItem(CKEY,JSON.stringify(c))}}catch(_){}
 function setCfg(c){try{localStorage.setItem(CKEY,JSON.stringify(c))}catch(_){}}
 function persist(){try{localStorage.setItem(KEY,JSON.stringify({wines,drinks,incoming}));return true}catch(_){toast('폰 저장 공간에 쓰지 못했습니다. 설정에서 백업을 받아 두세요.');return false}}
 /* 저장된 값이 조금 어긋나 있어도 앱이 열리도록 읽을 때 다듬는다: 빈 항목은 버리고, 날짜·글자 칸에 다른 형태가 들어 있으면 글자로 바꾸거나 비운다 */
@@ -910,7 +912,7 @@ function scoreLine(w,all){
   return(all?cs.map(fmt).join(''):top?fmt(top):'')+(w.vivino?`<span class="sc vv" title="Vivino 평점"><i>${all?'Vivino':'★'}</i>${Number(w.vivino).toFixed(1)}${all&&w.vivinoN?` (${Math.round(w.vivinoN).toLocaleString()}명)`:''}</span>`:'');
 }
 function renderCellar(){
-  keepFilter();if($('#q').value!==F.q&&document.activeElement!==$('#q'))$('#q').value=F.q;$('#sort').value=F.sort;$('#show-empty').checked=F.empty;
+  keepFilter();if($('#q').value!==F.q&&document.activeElement!==$('#q'))$('#q').value=F.q;$('#sort').value=F.sort;F.empty=false; /* 셀러에는 지금 보유한 와인만 나온다. 다 마신 와인은 마신 기록에서 본다 */
   renderChips();
   const cs=ranked([],w=>w.country);
   if(F.country&&!cs.includes(F.country))F.country='';
@@ -1044,7 +1046,7 @@ function spellScore(sp){const pt=nameTok({producer:sp.producer}),nt=nameTok({nam
 function nameGroups(){
   let skip=[];try{skip=JSON.parse(localStorage.getItem('cellar.nodup')||'[]')}catch(_){}
   const out=[],buckets={};
-  for(const w of wines){if(!w||!(w.producer||w.name))continue;const k=(w.vintage==null||w.vintage===''?'NV':w.vintage)+'|'+(w.size||750);(buckets[k]=buckets[k]||[]).push(w)}
+  for(const w of wines){if(!w||!(w.producer||w.name)||!((w.qty||0)>0))continue;const k=(w.vintage==null||w.vintage===''?'NV':w.vintage)+'|'+(w.size||750);(buckets[k]=buckets[k]||[]).push(w)}
   for(const k of Object.keys(buckets)){
     const sp=[...new Set(buckets[k].map(spellOf))];if(sp.length<2)continue;
     const tok=sp.map(x=>nameTok({producer:x.split('\u241F')[0],name:x.split('\u241F')[1]})),par=sp.map((_,i)=>i),find=i=>par[i]===i?i:(par[i]=find(par[i]));
@@ -1766,7 +1768,7 @@ function openWine(id,over){
   sheet(esc(title(w)),`<div data-detail="${esc(id)}" style="display:flex;flex-direction:column;gap:12px">
     ${ord.length>1?`<div class="pager"><button type="button" data-act="wine-prev" aria-label="이전 와인" ${pos<=0?'disabled':''}>‹</button><span>${pos+1} / ${ord.length} · 옆으로 밀어 넘기기</span><button type="button" data-act="wine-next" aria-label="다음 와인" ${pos>=ord.length-1?'disabled':''}>›</button></div>`:''}
     ${photosOf(id).length>1?`<div class="detail-gal" data-act="photos" data-id="${esc(id)}">${photosOf(id).map((k,i)=>`<img src="${thumbUrl(k)}" alt="사진 ${i+1}">`).join('')}</div>`:thumbs[id]?`<div class="detail-ph" data-act="photos" data-id="${esc(id)}"><img src="${thumbUrl(id)}" alt="사진 크게 보기"></div>`:''}
-    <div class="hero"><span class="v">${w.vintage?esc(w.vintage):'NV'}</span><span class="w-meta"><span class="chip" style="min-height:28px;padding:2px 10px">${styleIcon(w.style)}${esc(w.style||'')}</span>${st?`<span class="pill ${st[1]}">${st[0]}</span>`:''}<span>${Math.max(0,w.qty||0)}병 보유</span>${scoreLine(w)?`<span class="hero-sc">${scoreLine(w)}</span>`:''}</span></div>
+    <div class="hero"><span class="v">${w.vintage?esc(w.vintage):'NV'}</span><span class="w-meta"><span class="chip" style="min-height:28px;padding:2px 10px">${styleIcon(w.style)}${esc(w.style||'')}</span>${st?`<span class="pill ${st[1]}">${st[0]}</span>`:''}<span>${(w.qty||0)>0?w.qty+'병 보유':'다 마신 와인 · 셀러에 없음'}</span>${scoreLine(w)?`<span class="hero-sc">${scoreLine(w)}</span>`:''}</span></div>
     ${kinds>1?`<div class="rel"><button type="button" class="btn small" data-act="by-producer" data-id="${esc(id)}">${esc(w.producer)} 와인 ${kinds}종 ›</button>${vert>1&&vert<kinds?`<button type="button" class="btn small" data-act="by-wine" data-id="${esc(id)}">이 와인의 다른 빈티지 ${vert}종 ›</button>`:''}</div>`:''}
     ${justAdded===id&&justArrive&&incoming.length?`<div class="added arr"><span class="added-t"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>입고 등록했습니다. 입고예정이 ${incoming.length}건 남았습니다.</span><div class="acts"><button type="button" class="btn go" data-act="arr-more-cam"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>입고 등록 계속하기</button><button type="button" class="btn" data-act="arr-more">목록에서 고르기</button></div></div>`
     :justAdded===id?`<div class="added"><span class="added-t"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>${justArrive?'입고예정을 모두 처리했습니다. 다른 와인을 등록할까요?':'셀러에 등록했습니다. 이어서 등록할까요?'}</span><div class="acts"><button type="button" class="btn go" data-act="add-more-cam"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>라벨 촬영으로 등록</button><button type="button" class="btn" data-act="add-more">＋ 직접 입력</button></div></div>`:''}
@@ -1953,15 +1955,16 @@ function filesUI(list,elSel,act){const el=$(elSel);if(!el)return;el.innerHTML=li
 async function askAllAi(text,files,hist){
   if(!text)text='첨부한 주문 내역을 읽고 구매가, 구매일, 구매처를 채워줘. 셀러에 없는 와인은 새로 등록해줘.';
   const ids=wines.map(w=>w.id);
-  const rows=wines.map((w,i)=>{const o={ref:i+1};for(const[k]of AI_FIELDS){const v=k==='memo'?String(w.memo||'').slice(0,80):w[k];if(v!==null&&v!==undefined&&v!=='')o[k]=v}if(w.marketKRW)o.marketKRW=w.marketKRW;if(w.vivino)o.vivino=w.vivino;return o});
+  /* 셀러 와인으로는 지금 보유한 것만 준다. 다 마신 와인(수량 0으로 남겨 둔 기록)은 셀러가 아니므로 빼고, 마신 기록으로만 보인다. ref는 전체 목록에서의 자리라 번호가 건너뛸 수 있다 */
+  const rows=wines.map((w,i)=>{if(!((w.qty||0)>0))return null;const o={ref:i+1};for(const[k]of AI_FIELDS){const v=k==='memo'?String(w.memo||'').slice(0,80):w[k];if(v!==null&&v!==undefined&&v!=='')o[k]=v}if(w.marketKRW)o.marketKRW=w.marketKRW;if(w.vivino)o.vivino=w.vivino;return o}).filter(Boolean);
   /* 입고예정(직구로 사서 아직 도착하지 않은 항목)과 마신 기록도 함께 준다. 예전에는 셀러 와인만 줘서, 입고예정이나 마신 기록을 물으면 AI가 수량 0인 와인을 입고예정으로 착각해 엉뚱한 답을 했다 */
   const inIds=incoming.map(x=>x.id);
   const inRows=incoming.map((x,i)=>{const o={in:i+1};for(const k of['producer','name','vintage','qty','store','purchaseDate','eta','style','size'])if(x[k]!==null&&x[k]!==undefined&&x[k]!=='')o[k]=x[k];if(x.price!=null)o.priceKRW=x.price;if(x.currency&&x.currency!=='KRW'&&x.priceOrig!=null)o.paid=x.priceOrig+' '+x.currency;return o});
-  const drRows=[...drinks].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,400).map(d=>{const o={date:d.date||'',wine:(d.vintage?d.vintage+' ':'')+(d.title||'')};const wi=ids.indexOf(d.wineId);if(wi>=0)o.ref=wi+1;for(const k of['place','occasion','people','score'])if(d[k])o[k]=d[k];if(d.price!=null)o.priceKRW=d.price;return o});
+  const drRows=[...drinks].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,400).map(d=>{const o={date:d.date||'',wine:(d.vintage?d.vintage+' ':'')+(d.title||'')};const wi=ids.indexOf(d.wineId);if(wi>=0&&(wines[wi].qty||0)>0)o.ref=wi+1;for(const k of['place','occasion','people','score'])if(d[k])o[k]=d[k];if(d.price!=null)o.priceKRW=d.price;return o});
   const prompt=`와인 셀러 앱의 데이터를 보고 사용자의 지시를 처리한다. 데이터는 서로 다른 세 목록이다. 섞어 쓰지 마라.
-[1] 셀러 와인(ref는 와인 번호). qty가 1 이상이면 지금 보유 중, qty가 0이면 다 마셔서 재고가 없는 와인이다. qty 0은 입고예정이 아니다: ${JSON.stringify(rows)}
+[1] 셀러 와인(ref는 와인 번호). 지금 보유 중인 와인만 들어 있다. 다 마신 와인은 셀러에 없으며 [3] 마신 기록에만 나온다: ${JSON.stringify(rows)}
 [2] 입고예정(in은 입고예정 번호). 직구 등으로 샀지만 아직 도착하지 않아 셀러에 등록되지 않은 항목이다. 보관 위치가 없다. 입고예정·직구·도착 전 항목에 대한 질문은 이 목록만 근거로 답한다: ${JSON.stringify(inRows)}
-[3] 마신 기록(최근 것부터). ref가 있으면 [1]의 그 와인을 마신 것이다: ${JSON.stringify(drRows)}
+[3] 마신 기록(최근 것부터). ref가 있으면 [1]의 그 와인을 마신 것이고 아직 남은 병이 있다는 뜻이다. ref가 없으면 다 마셔서 셀러에 없는 와인이다: ${JSON.stringify(drRows)}
 고칠 수 있는 필드: ${AI_FIELDS.map(([k,l])=>k+'='+l).join(', ')}. marketKRW(추정 시세)와 vivino(평점)는 참고용이며 직접 고칠 수 없다.
 보관 위치 목록: ${JSON.stringify(locList())} (같은 곳을 가리키면 목록의 표기를 그대로 쓴다. 새 위치도 쓸 수 있다)
 style은 ${STYLES.map(x=>x[0]).join(', ')} 중 하나. 올해는 ${YEAR}년, 오늘은 ${today()}.
@@ -2046,7 +2049,10 @@ function askAllApply(i){
     upd.updatedAt=Date.now();withMove(wines[i],upd);wines[i]=upd;n++;
   }
   for(const id of refresh){const i=wines.findIndex(x=>x.id===id);if(i>=0)wines[i]={...wines[i],aiPending:true,aiTries:0,aiErr:''}}
-  adds.forEach((a,i)=>{const w={qty:1,size:750,style:styleRank()[0],...a,id:newId()+i,createdAt:Date.now()+i,aiPending:true,aiTries:0,aiErr:''};if(w.price!=null){w.priceOrig=w.price;w.currency='KRW'}wines.push(w)});
+  adds.forEach((a,i)=>{
+    const back=wines.findIndex(x=>!((x.qty||0)>0)&&sameKey(x)===sameKey({size:750,...a})); /* 다 마셔서 숨겨 둔 같은 와인이 있으면 그 기록(사진·해설)을 되살려 수량을 넣는다 */
+    if(back>=0){const upd={...wines[back],...a,qty:a.qty||1,updatedAt:Date.now(),regs:[...regsOf(wines[back]),{d:today(),q:a.qty||1}]};if(a.price!=null){upd.priceOrig=a.price;upd.currency='KRW'}wines[back]=upd;return}
+    const w={qty:1,size:750,style:styleRank()[0],...a,id:newId()+i,createdAt:Date.now()+i,aiPending:true,aiTries:0,aiErr:''};if(w.price!=null){w.priceOrig=w.price;w.currency='KRW'}wines.push(w)});
   if(!persist())return;
   m.state='applied';m.note=[inGone.length?`입고예정 ${inGone.length}건을 삭제했습니다.`:'',inN?`입고예정 ${inN}건을 변경했습니다.`:'',gone.length?`와인 ${gone.length}종을 삭제했습니다.`:'',n?`와인 ${n}종을 변경했습니다.`:'',adds.length?`${adds.length}종을 새로 등록했습니다.`:'',refresh.length?`${refresh.length}종의 해설·시세를 다시 받습니다.`:''].filter(Boolean).join(' ')||'바뀐 내용이 없습니다.';
   render();chatRender();toast(m.note);
@@ -2087,6 +2093,7 @@ function openDrink(wineId,drinkId){
       ${fld('d-pairing','함께한 음식',d?d.pairing:(w&&w.pairing?'':''),'',true)}
       <div class="field full"><label for="d-note">시음기</label><textarea id="d-note" placeholder="향, 맛, 여운, 다음에 열 때 참고할 점">${esc(d?d.note:'')}</textarea></div>
       <div class="field full"><button type="submit" class="btn primary" id="save-drink">${d?'저장':'기록하고 1병 차감'}</button></div>
+      ${d&&w?`<div class="field full"><button type="button" class="btn" data-act="open-wine" data-id="${esc(w.id)}">이 와인의 정보 보기 (해설·시세·사진)</button></div>`:''}
       ${d?`<div class="field full"><button type="button" class="btn danger" data-act="ask-del-drink" data-id="${esc(drinkId)}">이 기록 삭제</button></div>`:''}
     </form>`);
 }
@@ -2173,7 +2180,9 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:90,date:'2026-12-14',notes:[
+const BUILD={n:91,date:'2026-12-14',notes:[
+  'AI 모델을 Claude Opus 5.5로 변경(저장돼 있던 모델 값도 함께)',
+  '셀러에는 보유 중인 와인만: 다 마신 와인 포함 체크를 없애고, AI도 다 마신 와인을 셀러로 보지 않음. 다 마신 와인의 정보는 마신 기록에서 열기',
   '헤더 AI가 입고예정과 마신 기록도 보고 답함(전에는 셀러 와인만 봐서 엉뚱한 답), 입고예정 수정·삭제 가능, 번호 대신 와인 이름으로 답함',
   '마신 기록을 월별로 묶어 보여 주고 연도·월로 거르기',
   '시음 기록에 구매가 칸(사서 바로 마신 와인의 금액 기록)',
@@ -2217,7 +2226,7 @@ function openSettings(){
         <details><summary>최근 반영 내용</summary><ul>${BUILD.notes.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details></div>
       <div class="field full"><label for="c-key">Claude API 키</label><input id="c-key" type="password" autocomplete="off" value="${esc(c.key)}" placeholder="sk-ant-…">
         <p class="hint">라벨 인식과 와인 해설에 씁니다. Claude Console(platform.claude.com)에서 발급하며, 쓴 만큼 요금이 나옵니다. 키는 이 폰에만 저장됩니다.</p></div>
-      <div class="field full"><label for="c-model">모델</label><input id="c-model" value="${esc(c.model)}" autocomplete="off"></div>
+      <div class="field full"><label for="c-model">모델</label><input id="c-model" value="${esc(c.model)}" autocomplete="off"><p class="hint">라벨 읽기, 해설·시세, AI에게 시키기 모두 이 모델을 씁니다. 기본값은 claude-opus-5-5 입니다.</p></div>
       <label class="check full" style="grid-column:1/-1;font-size:14px;color:var(--ink)"><input type="checkbox" id="c-web" ${c.web?'checked':''}> 해설과 시세를 웹 검색으로 찾기 (더 정확하지만 느리고 요금이 더 듭니다)</label>
       <div class="field full"><button type="button" class="btn primary" data-act="save-cfg">설정 저장</button></div>
     </div>
@@ -2332,7 +2341,6 @@ $('#sheet').addEventListener('change',async e=>{
   if(e.target.id==='f-grape-pick'){const g=e.target.value;if(g){const el=$('#f-grape');const have=el.value.split(',').map(x=>x.trim()).filter(Boolean);if(!have.includes(g))have.push(g);el.value=have.join(', ')}e.target.value='';return}
   if(e.target.name==='f-now'){$('#save-wine').textContent=e.target.value?'등록하고 시음 기록 쓰기':'Cellars에 등록';return}
   if(e.target.id==='f-location'){const w=$('#newloc-wrap');w.hidden=e.target.value!=='__new';if(!w.hidden)$('#f-newloc').focus()}});
-$('#show-empty').addEventListener('change',e=>{F.empty=e.target.checked;renderCellar()});
 $('#style-chips').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(b){F.style=b.dataset.style;renderCellar()}});
 /* 가운데 카메라 버튼: 다른 화면을 거치지 않고 곧바로 카메라를 연다. 찍고 나면 등록 화면이 열리고 라벨을 읽는다 */
 $('#cam-btn').addEventListener('click',()=>{drinkNowAt=0;$('#cam-direct').click()});
@@ -2456,7 +2464,7 @@ $('#sheet').addEventListener('click',async e=>{
       closeSheet();toast('기록을 삭제했습니다.');
     }catch(_){toast('삭제하지 못했습니다.')}
   }
-  else if(a==='save-cfg'){setCfg({key:$('#c-key').value.trim(),model:$('#c-model').value.trim()||DEF.model,web:$('#c-web').checked});closeSheet();render();toast('설정을 저장했습니다.');aiBlocked=false;sweepAi()}
+  else if(a==='save-cfg'){setCfg({key:$('#c-key').value.trim(),model:$('#c-model').value.trim()||DEF.model,web:$('#c-web').checked,mig:'opus-5-5'});closeSheet();render();toast('설정을 저장했습니다.');aiBlocked=false;sweepAi()}
   else if(a==='export'){download('wine-cellar-'+today()+'.json',JSON.stringify({app:'wine-cellar',version:1,exportedAt:new Date().toISOString(),wines,drinks,incoming,photos:thumbs}),'application/json');toast('백업 파일을 저장했습니다.')}
   else if(a==='import-pick')$('#c-import').click();
   else if(a==='do-import'){if(pendingImport){wines=pendingImport.wines;drinks=pendingImport.drinks;incoming=pendingImport.incoming||[];imgReplace(pendingImport.photos);pendingImport=null;mergeLocs();persist();closeSheet();render();toast('백업을 불러왔습니다.');sweepAi()}}

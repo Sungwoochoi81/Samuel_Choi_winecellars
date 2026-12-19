@@ -357,6 +357,8 @@ h1{font-size:19px;font-weight:700;white-space:nowrap;letter-spacing:-.02em}
 .rel .btn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pick.hit{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 12%,var(--surface))}
 .acts.d3 .btn{min-width:0;flex:1 1 0;padding-left:8px;padding-right:8px}
+.shot-tip{background:color-mix(in srgb,var(--gold) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--gold) 55%,var(--line));border-radius:4px;padding:8px 10px;line-height:1.5}
+.shot-tip b{color:var(--ink)}
 .acts.d3 .btn.primary{flex:1.3 1 0}
 .newdrink .acts .btn{min-width:0;flex:1 1 auto;padding-left:8px;padding-right:8px}
 .newdrink{display:flex;flex-direction:column;gap:8px;background:color-mix(in srgb,var(--accent) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));border-radius:4px;padding:10px 12px;font-size:13px}
@@ -1187,14 +1189,14 @@ async function arriveScan(file){
 /* 직구등록: 구매 내역 캡처를 올리면 AI가 읽어 항목을 만들고, 훑어본 뒤 확정하면 입고예정에 들어간다 */
 function openDirect(){
   sheet('직구 등록',`<p class="hint" style="font-size:14px;color:var(--ink);margin:0">직구 사이트의 구매 내역을 캡처해 올리면 AI가 와인별로 읽어 줍니다. 내용을 확인하고 확정하면 입고예정에 들어갑니다.</p>
-    <div class="scan" style="position:static;box-shadow:none"><div class="acts d3"><button type="button" class="btn primary" data-act="direct-cam"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>촬영</button><button type="button" class="btn" data-act="direct-img">사진 등록</button><button type="button" class="btn" data-act="direct-file">PDF</button></div>
+    <div class="scan" style="position:static;box-shadow:none"><div class="acts d3"><button type="button" class="btn primary" data-act="direct-cam"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>촬영</button><button type="button" class="btn" data-act="direct-img">스크린샷·사진 등록</button></div>
+      <p class="hint shot-tip" style="margin:0"><b>스크린샷으로 바로 등록:</b> 쇼핑 앱이나 브라우저의 주문 내역 화면에서 스크린샷을 찍고, 아래에 뜨는 공유 버튼을 눌러 <b>Ma Cave</b>를 고르면 이 화면이 열리면서 곧바로 AI가 읽습니다.</p>
       <input type="file" id="direct-cam" accept="image/*" capture="environment" hidden>
       <div id="direct-files" style="display:flex;gap:6px;flex-wrap:wrap"></div>
       <input type="file" id="direct-img" accept="image/*" multiple hidden>
-      <input type="file" id="direct-file" accept="application/pdf,.pdf,.txt,.eml,.html,.htm,.csv,text/*" multiple hidden>
       <div class="field"><label for="direct-note">덧붙일 말 (선택)</label><input id="direct-note" autocomplete="off" placeholder="예: 구매처는 winezip, 12월 초 도착 예정"></div>
       <button type="button" class="btn primary" data-act="direct-read" id="direct-read">AI로 읽기</button>
-      <p class="hint" id="direct-status" role="status">찍거나 사진을 고르면 곧바로 AI가 읽습니다. 사진 등록에서는 여러 장을 한꺼번에 고를 수 있고, 10개까지 올립니다.</p></div>
+      <p class="hint" id="direct-status" role="status">찍거나 사진을 고르면 곧바로 AI가 읽습니다. 스크린샷·사진 등록에서는 여러 장을 한꺼번에 고를 수 있고, 10개까지 올립니다.</p></div>
     <div class="acts"><button type="button" class="btn" data-act="direct-manual">캡처 없이 직접 입력</button>${inDraft.length?`<button type="button" class="btn" data-act="direct-review">확인 중인 ${inDraft.length}종 보기</button>`:''}</div>`);
   filesUI(inFiles,'#direct-files','direct-unfile');
 }
@@ -2186,7 +2188,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:92,date:'2026-12-15',notes:[
+const BUILD={n:93,date:'2026-12-19',notes:[
+  '직구 등록: 스크린샷을 공유로 보내면 바로 읽기(스크린샷 → 공유 → Ma Cave), PDF 버튼 제거',
   '셀러 병수·종수 옆에 조건에 맞는 와인의 시세 합계',
   'AI 모델을 Claude Opus 5.5로 변경(저장돼 있던 모델 값도 함께)',
   '셀러에는 보유 중인 와인만: 다 마신 와인 포함 체크를 없애고, AI도 다 마신 와인을 셀러로 보지 않음. 다 마신 와인의 정보는 마신 기록에서 열기',
@@ -2505,6 +2508,22 @@ sweepAi();
 window.addEventListener('online',sweepAi);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sweepAi()});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* 다른 앱에서 공유로 넘어온 스크린샷: 서비스 워커가 받아 잠깐 보관해 둔 것을 꺼내 직구 등록으로 넘긴다.
+   (웹앱은 다른 앱 화면을 직접 캡처할 수 없어서, 스크린샷 → 공유 → Ma Cave 순서로 받는다) */
+async function takeShared(){
+  if(!/[?&]shared=/.test(location.search))return;
+  try{history.replaceState(history.state,'',location.pathname+location.hash)}catch(_){}
+  let files=[];
+  try{const c=await caches.open('cellar-share');for(const k of await c.keys()){const r=await c.match(k);if(!r)continue;const b=await r.blob();files.push(new File([b],decodeURIComponent(r.headers.get('x-name')||'shared.jpg'),{type:b.type||'image/jpeg'}))}await caches.delete('cellar-share')}catch(_){}
+  if(route()!=='incoming'){location.hash='#incoming';await new Promise(r=>setTimeout(r,60))}
+  openDirect();
+  const st=$('#direct-status');
+  if(!files.length){if(st)st.textContent='공유받은 사진을 읽지 못했습니다. 스크린샷·사진 등록으로 골라 주세요.';return}
+  if(st)st.textContent='공유받은 스크린샷을 준비하는 중입니다…';
+  await attachFiles(inFiles,files.slice(0,10),'#direct-status',10);filesUI(inFiles,'#direct-files','direct-unfile');
+  if(inFiles.length&&$('#direct-read'))directRead();
+}
+setTimeout(takeShared,300);
 /* 앱을 열 때 서버에 더 새 버전이 있으면 알려 준다(작업 중인 화면을 건드리지 않도록 알림만 하고, 누르면 새로 받는다) */
 setTimeout(async()=>{const n=await latestBuild();if(n!=null&&n>BUILD.n&&!$('#upd')){const d=document.createElement('button');d.type='button';d.id='upd';d.textContent=`새 버전 ${n}이 있습니다 · 눌러서 받기`;d.addEventListener('click',()=>location.reload());document.body.appendChild(d)}},1500);
 window.__booted=true;

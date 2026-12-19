@@ -1612,11 +1612,11 @@ async function scan(){
 }
 const sameKey=w=>[w.producer,w.name].map(x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').normalize('NFC').toLowerCase().replace(/[^a-z0-9가-힣]/g,'')).join('|')+'|'+(w.vintage==null||w.vintage===''?'NV':w.vintage)+'|'+(w.size||750);
 function sameWine(w){ /* 같은 와인이 여러 항목이면 구매처·가격이 같은 항목, 그다음 최근 항목 */
-  const k=sameKey(w),c=wines.filter(x=>sameKey(x)===k);
+  const k=sameKey(w),c=wines.filter(x=>sameKey(x)===k&&(x.qty||0)>0); /* 다 마신 와인(0병)은 셀러에 없는 것이므로 견주지 않고 새 항목으로 등록한다 */
   return c.sort((a,b)=>((b.store||'')===(w.store||''))-((a.store||'')===(w.store||''))||((b.price??null)===(w.price??null))-((a.price??null)===(w.price??null))||(b.createdAt||0)-(a.createdAt||0))[0]||null;
 }
 function askDup(ex,w){
-  const n=wines.filter(x=>sameKey(x)===sameKey(w)).length;
+  const n=wines.filter(x=>sameKey(x)===sameKey(w)&&(x.qty||0)>0).length;
   const diff=[];if(ex.price!=null&&w.price!=null&&ex.price!==w.price)diff.push('구매가');if(ex.store&&w.store&&ex.store!==w.store)diff.push('구매처');
   const row=(x)=>[Math.max(0,x.qty||0)+'병',x.price!=null?'병당 '+priceText(x):'구매가 없음',x.store||'구매처 없음',x.purchaseDate?x.purchaseDate+' 구매':'',x.location||''].filter(Boolean).join(' · ');
   const el=document.createElement('div');el.className='dup';el.innerHTML=`<div class="dup-box" role="alertdialog" aria-labelledby="dup-h">
@@ -2223,7 +2223,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:96,date:'2026-12-19',notes:[
+const BUILD={n:97,date:'2026-12-19',notes:[
+  '등록: 다 마신 와인(0병)은 "이미 있는 항목"으로 묻지 않고 새 항목으로 등록',
   '설정: GitHub 비공개 저장소로 자동 백업, GitHub에서 불러오기',
   '마신 기록: 시세·구매가 순 정렬 추가, 기록마다 현재 시세 표시',
   '홈: 정보가 빠진 와인 점검(구매가·구매처·보관 위치·구매일·빈티지·시세)',

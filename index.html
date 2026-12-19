@@ -426,6 +426,11 @@ a.tile{text-decoration:none;color:inherit;cursor:pointer}
 .in-hint{display:flex;flex-direction:column;gap:8px;background:color-mix(in srgb,var(--gold) 14%,var(--surface));border:1px solid var(--gold);border-radius:4px;padding:10px 12px;font-size:13.5px;line-height:1.45}
 .in-hint[hidden]{display:none}
 .in-hint .btn{align-self:flex-start}
+.cmp{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.cmp th,.cmp td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}
+.cmp th:first-child{text-align:left;font-weight:500;color:var(--muted)}
+.cmp thead th{font-size:12.5px;color:var(--muted);font-weight:600}
+.cmp tr.diff td{font-weight:700;color:var(--bad)}
 .in-tools{position:sticky;top:0;z-index:4;background:var(--bg);margin:0 -16px;padding:0 16px 10px;border-bottom:1px solid var(--line);box-shadow:0 8px 12px -12px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:8px}
 .in-filter{display:flex;gap:8px;align-items:center}
 #in-q{width:100%;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:3px;padding:9px 12px;font:inherit;font-size:14px;min-height:40px}
@@ -2188,7 +2193,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:93,date:'2026-12-19',notes:[
+const BUILD={n:94,date:'2026-12-19',notes:[
+  '백업 불러오기 확인 화면: 보유 종·병 수, 다 마신 기록, 마신 기록, 입고예정, 사진 수를 폰과 백업 나란히 표시',
   '직구 등록: 스크린샷을 공유로 보내면 바로 읽기(스크린샷 → 공유 → Ma Cave), PDF 버튼 제거',
   '셀러 병수·종수 옆에 조건에 맞는 와인의 시세 합계',
   'AI 모델을 Claude Opus 5.5로 변경(저장돼 있던 모델 값도 함께)',
@@ -2342,7 +2348,12 @@ $('#sheet').addEventListener('change',async e=>{
       const d=JSON.parse(await f.text());
       if(!Array.isArray(d.wines))throw 0;
       pendingImport={wines:d.wines.filter(x=>x&&x.id),drinks:Array.isArray(d.drinks)?d.drinks.filter(x=>x&&x.id):[],incoming:Array.isArray(d.incoming)?d.incoming.filter(x=>x&&x.id):[],photos:d.photos&&typeof d.photos==='object'?d.photos:{}};
-      sheet('백업 불러오기',`<p>지금 폰에 있는 와인 ${wines.length}종과 기록 ${drinks.length}건을 지우고, 백업의 와인 ${pendingImport.wines.length}종과 기록 ${pendingImport.drinks.length}건으로 바꿉니다.</p><div class="acts"><button type="button" class="btn" data-act="close">취소</button><button type="button" class="btn danger" data-act="do-import">바꾸기</button></div>`);
+      /* 무엇이 얼마나 들어 있는지 지금 폰과 백업을 같은 기준으로 나란히 보여 준다(병 수와 종 수, 다 마신 와인 기록, 입고예정, 사진) */
+      const tally=(ws,ds,ins,ph)=>{const have=ws.filter(x=>(x.qty||0)>0);return[['보유 와인',have.length+'종 · '+have.reduce((a,x)=>a+(+x.qty||0),0)+'병'],['다 마신 와인 기록',(ws.length-have.length)+'종'],['마신 기록',ds.length+'건'],['입고예정',ins.length+'건'],['사진',Object.keys(ph||{}).length+'장']]};
+      const now=tally(wines,drinks,incoming,thumbs),bak=tally(pendingImport.wines,pendingImport.drinks,pendingImport.incoming,pendingImport.photos);
+      sheet('백업 불러오기',`<p>지금 폰의 데이터를 지우고 백업 파일의 내용으로 바꿉니다.${d.exportedAt?` 백업한 때: ${esc(String(d.exportedAt).slice(0,16).replace('T',' '))} (UTC)`:''}</p>
+        <table class="cmp"><thead><tr><th></th><th>지금 폰</th><th>백업 파일</th></tr></thead><tbody>${now.map((r,i)=>`<tr${r[1]!==bak[i][1]?' class="diff"':''}><th>${r[0]}</th><td>${esc(r[1])}</td><td>${esc(bak[i][1])}</td></tr>`).join('')}</tbody></table>
+        <p class="hint">${now.every((r,i)=>r[1]===bak[i][1])?'양쪽 숫자가 모두 같습니다.':'숫자가 다른 줄은 굵게 표시했습니다. 백업 쪽이 적으면 불러온 뒤 그만큼 사라집니다.'} 종 수는 와인 기록의 개수이고 병 수와 다릅니다.</p><div class="acts"><button type="button" class="btn" data-act="close">취소</button><button type="button" class="btn danger" data-act="do-import">바꾸기</button></div>`);
     }catch(_){toast('백업 파일을 읽을 수 없습니다.')}
     return;
   }

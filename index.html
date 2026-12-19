@@ -430,6 +430,7 @@ a.tile{text-decoration:none;color:inherit;cursor:pointer}
 .in-hint{display:flex;flex-direction:column;gap:8px;background:color-mix(in srgb,var(--gold) 14%,var(--surface));border:1px solid var(--gold);border-radius:4px;padding:10px 12px;font-size:13.5px;line-height:1.45}
 .in-hint[hidden]{display:none}
 .in-hint .btn{align-self:flex-start}
+#bk-status.bad{color:var(--bad)}
 .cmp{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 .cmp th,.cmp td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}
 .cmp th:first-child{text-align:left;font-weight:500;color:var(--muted)}
@@ -709,7 +710,7 @@ function getCfg(){try{return Object.assign({},DEF,JSON.parse(localStorage.getIte
 /* 모델을 Opus 5.5로 올린다(한 번만). 폰에 저장된 예전 모델 값이 기본값보다 먼저 쓰이므로 저장된 값도 바꿔 준다. 그 뒤 설정에서 직접 바꾼 값은 건드리지 않는다 */
 try{const c=JSON.parse(localStorage.getItem(CKEY)||'null');if(c&&c.mig!=='opus-5-5'){c.model='claude-opus-5-5';c.mig='opus-5-5';localStorage.setItem(CKEY,JSON.stringify(c))}}catch(_){}
 function setCfg(c){try{localStorage.setItem(CKEY,JSON.stringify(c))}catch(_){}}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify({wines,drinks,incoming}));return true}catch(_){toast('폰 저장 공간에 쓰지 못했습니다. 설정에서 백업을 받아 두세요.');return false}}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify({wines,drinks,incoming}));try{bkDirty()}catch(_){/* 앱이 뜨는 중이라 아직 준비 전: 6초 뒤 시작할 때 올린다 */}return true}catch(_){toast('폰 저장 공간에 쓰지 못했습니다. 설정에서 백업을 받아 두세요.');return false}}
 /* 저장된 값이 조금 어긋나 있어도 앱이 열리도록 읽을 때 다듬는다: 빈 항목은 버리고, 날짜·글자 칸에 다른 형태가 들어 있으면 글자로 바꾸거나 비운다 */
 function tidyRec(x){
   for(const k of['purchaseDate','eta','date','drinkDate'])if(k in x&&typeof x[k]!=='string')x[k]=typeof x[k]==='number'?String(x[k]):'';
@@ -2222,7 +2223,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:95,date:'2026-12-19',notes:[
+const BUILD={n:96,date:'2026-12-19',notes:[
+  '설정: GitHub 비공개 저장소로 자동 백업, GitHub에서 불러오기',
   '마신 기록: 시세·구매가 순 정렬 추가, 기록마다 현재 시세 표시',
   '홈: 정보가 빠진 와인 점검(구매가·구매처·보관 위치·구매일·빈티지·시세)',
   '백업 불러오기 확인 화면: 보유 종·병 수, 다 마신 기록, 마신 기록, 입고예정, 사진 수를 폰과 백업 나란히 표시',
@@ -2264,6 +2266,93 @@ async function checkBuild(){
   if(n>BUILD.n){st.innerHTML=`새 버전 ${n}이 올라와 있습니다. 지금 이 폰은 ${BUILD.n}입니다. <button type="button" class="btn small primary" data-act="ver-reload">지금 받기</button>`;return}
   st.textContent=`최신 버전입니다 (버전 ${BUILD.n}).`;
 }
+/* 백업을 불러오기 전에 확인: 파일에서 읽은 것이든 GitHub에서 받은 것이든 같은 화면을 쓴다 */
+function askImport(d,src){
+      pendingImport={wines:d.wines.filter(x=>x&&x.id),drinks:Array.isArray(d.drinks)?d.drinks.filter(x=>x&&x.id):[],incoming:Array.isArray(d.incoming)?d.incoming.filter(x=>x&&x.id):[],photos:d.photos&&typeof d.photos==='object'?d.photos:{}};
+      /* 무엇이 얼마나 들어 있는지 지금 폰과 백업을 같은 기준으로 나란히 보여 준다(병 수와 종 수, 다 마신 와인 기록, 입고예정, 사진) */
+      const tally=(ws,ds,ins,ph)=>{const have=ws.filter(x=>(x.qty||0)>0);return[['보유 와인',have.length+'종 · '+have.reduce((a,x)=>a+(+x.qty||0),0)+'병'],['다 마신 와인 기록',(ws.length-have.length)+'종'],['마신 기록',ds.length+'건'],['입고예정',ins.length+'건'],['사진',Object.keys(ph||{}).length+'장']]};
+      const now=tally(wines,drinks,incoming,thumbs),bak=tally(pendingImport.wines,pendingImport.drinks,pendingImport.incoming,pendingImport.photos);
+      sheet('백업 불러오기',`<p>지금 폰의 데이터를 지우고 ${src||'백업 파일'}의 내용으로 바꿉니다.${d.exportedAt?` 백업한 때: ${esc(String(d.exportedAt).slice(0,16).replace('T',' '))} (UTC)`:''}</p>
+        <table class="cmp"><thead><tr><th></th><th>지금 폰</th><th>${src?'백업':'백업 파일'}</th></tr></thead><tbody>${now.map((r,i)=>`<tr${r[1]!==bak[i][1]?' class="diff"':''}><th>${r[0]}</th><td>${esc(r[1])}</td><td>${esc(bak[i][1])}</td></tr>`).join('')}</tbody></table>
+        <p class="hint">${now.every((r,i)=>r[1]===bak[i][1])?'양쪽 숫자가 모두 같습니다.':'숫자가 다른 줄은 굵게 표시했습니다. 백업 쪽이 적으면 불러온 뒤 그만큼 사라집니다.'} 종 수는 와인 기록의 개수이고 병 수와 다릅니다.</p><div class="acts"><button type="button" class="btn" data-act="close">취소</button><button type="button" class="btn danger" data-act="do-import">바꾸기</button></div>`);
+}
+
+/* ── 자동 백업(GitHub 비공개 저장소) ──
+   폰 밖에 사본을 둔다. 와인·기록은 ma-cave-data.json 한 파일, 사진은 16개 묶음(ma-cave-photos-NN.json)으로 나눠
+   바뀐 묶음만 올린다. 접근 키는 이 폰에만 두고 백업 파일에는 넣지 않는다. 공개 저장소에는 올리지 않는다. */
+const BK='cellar.bk',BKN=16;
+function bkCfg(){try{return JSON.parse(localStorage.getItem(BK)||'{}')||{}}catch(_){return{}}}
+function bkSet(o){try{localStorage.setItem(BK,JSON.stringify({...bkCfg(),...o}))}catch(_){}}
+const bkOn=()=>{const c=bkCfg();return!!(c.token&&c.repo)};
+const bkHash=t=>{let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return(h>>>0).toString(36)+'.'+t.length};
+const bkB64=t=>{const u=new TextEncoder().encode(t);let b='';for(let i=0;i<u.length;i+=0x8000)b+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(b)};
+const bkBucket=k=>{const base=String(k).replace(/~\d+$/,'');let h=0;for(let i=0;i<base.length;i++)h=(h*31+base.charCodeAt(i))>>>0;return h%BKN};
+const bkName=i=>'ma-cave-photos-'+String(i).padStart(2,'0')+'.json';
+async function bkApi(path,opt={}){
+  const c=bkCfg();
+  return fetch('https://api.github.com/repos/'+c.repo+path,{method:opt.method||'GET',cache:'no-store',body:opt.body,
+    headers:{authorization:'Bearer '+c.token,accept:opt.raw?'application/vnd.github.raw+json':'application/vnd.github+json','x-github-api-version':'2022-11-28',...(opt.body?{'content-type':'application/json'}:{})}});
+}
+function bkErr(r){
+  if(r&&r.status===401)return'접근 키가 맞지 않거나 만료됐습니다. 설정에서 키를 다시 넣어 주세요.';
+  if(r&&r.status===403)return'접근 키에 이 저장소의 쓰기 권한(Contents: Read and write)이 없거나 요청 한도를 넘었습니다.';
+  if(r&&r.status===404)return'저장소를 찾을 수 없습니다. 저장소 이름과 접근 키의 대상 저장소를 확인해 주세요.';
+  if(r&&r.status)return'GitHub 오류('+r.status+')로 백업하지 못했습니다.';
+  return'인터넷 연결이 없어 백업하지 못했습니다. 다음에 앱을 열 때 다시 시도합니다.';
+}
+async function bkPut(name,text){
+  for(let t=0;t<2;t++){
+    const g=await bkApi('/contents/'+name);let sha;
+    if(g.status===200)sha=(await g.json()).sha;else if(g.status!==404)throw g;
+    const p=await bkApi('/contents/'+name,{method:'PUT',body:JSON.stringify({message:'Ma Cave 자동 백업 '+new Date().toISOString().slice(0,16).replace('T',' '),content:bkB64(text),...(sha?{sha}:{})})});
+    if(p.ok)return;
+    if(!(p.status===409||p.status===422)||t)throw p;
+  }
+}
+let bkBusy=false,bkAgain=false,bkTimer=0,bkPrivOk='';
+function bkStatus(){
+  const el=$('#bk-status');if(!el)return;const c=bkCfg();
+  el.textContent=!bkOn()?'꺼져 있습니다.':bkBusy?'백업하는 중입니다…':c.err?c.err:c.last?'마지막 백업: '+new Date(c.last).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+(c.photoErr?' · 사진 일부는 올리지 못했습니다('+c.photoErr+')':''):'아직 백업한 적이 없습니다.';
+  el.classList.toggle('bad',!!(bkOn()&&!bkBusy&&c.err));
+}
+function bkDirty(){if(!bkOn())return;clearTimeout(bkTimer);bkTimer=setTimeout(()=>bkRun(),15000)}
+async function bkRun(manual){
+  if(!bkOn()||!loaded)return false;
+  if(bkBusy){bkAgain=true;return false}
+  bkBusy=true;bkStatus();let okAll=false;
+  try{
+    const c=bkCfg();
+    if(bkPrivOk!==c.repo){const r=await bkApi('');if(!r.ok)throw r;const j=await r.json();if(j.private!==true)throw{msg:'저장소가 공개 상태라 백업하지 않았습니다. GitHub에서 비공개(Private)로 바꿔 주세요.'};bkPrivOk=c.repo}
+    const core=JSON.stringify({wines,drinks,incoming}),dh=bkHash(core);
+    /* 새로 설치해 비어 있는 폰이 기존 백업을 빈 내용으로 덮어쓰지 않게 막는다 */
+    if(!wines.length&&!drinks.length&&!incoming.length){const r0=await bkApi('/contents/ma-cave-data.json');if(r0.status===200)throw{msg:'이 폰에는 와인이 없고 GitHub에는 백업이 있습니다. 덮어쓰지 않았습니다. "GitHub에서 불러오기"로 되살려 주세요.'};if(r0.status!==404)throw r0}
+    if(manual||dh!==c.dataHash){await bkPut('ma-cave-data.json',JSON.stringify({app:'wine-cellar',version:1,exportedAt:new Date().toISOString(),photoFiles:BKN,wines,drinks,incoming}));bkSet({dataHash:dh})}
+    const buckets=Array.from({length:BKN},()=>({}));for(const[k,v]of Object.entries(thumbs))buckets[bkBucket(k)][k]=v;
+    const ph={...(bkCfg().photoHash||{})};let perr='';
+    for(let i=0;i<BKN;i++){
+      const keys=Object.keys(buckets[i]).sort(),h=bkHash(keys.map(k=>k+':'+String(buckets[i][k]).length).join('|'));
+      if(h===ph[i]||(!keys.length&&ph[i]==null))continue;
+      try{await bkPut(bkName(i),JSON.stringify(buckets[i]));ph[i]=h;bkSet({photoHash:ph})}catch(e){perr=e&&e.status?'오류 '+e.status:'연결 끊김';if(!(e&&e.status))break}
+    }
+    bkSet({last:Date.now(),err:'',photoErr:perr});okAll=!perr;
+    if(manual)toast(perr?'와인과 기록은 백업했지만 사진 일부를 올리지 못했습니다.':'GitHub에 백업했습니다.');
+  }catch(e){const m=e&&e.msg?e.msg:bkErr(e);bkSet({err:m});if(manual)toast(m)}
+  bkBusy=false;bkStatus();
+  if(bkAgain){bkAgain=false;bkDirty()}
+  return okAll;
+}
+async function bkRestore(){
+  const st=$('#bk-status');if(st)st.textContent='GitHub에서 백업을 받는 중입니다…';
+  try{
+    const r=await bkApi('/contents/ma-cave-data.json',{raw:true});
+    if(r.status===404){const rr=await bkApi('');if(!rr.ok)throw rr;throw{msg:'이 저장소에 아직 백업이 없습니다.'}}
+    if(!r.ok)throw r;
+    const d=JSON.parse(await r.text());if(!Array.isArray(d.wines))throw{msg:'백업 파일을 읽을 수 없습니다.'};
+    d.photos={};
+    for(let i=0;i<(d.photoFiles||BKN);i++){const p=await bkApi('/contents/'+bkName(i),{raw:true});if(p.status===404)continue;if(!p.ok)throw p;Object.assign(d.photos,JSON.parse(await p.text()))}
+    askImport(d,'GitHub 백업');
+  }catch(e){const m=e&&e.msg?e.msg:bkErr(e);toast(m);bkStatus();if($('#bk-status'))$('#bk-status').textContent=m}
+}
 function openSettings(){
   const c=getCfg();
   sheet('설정',`
@@ -2282,7 +2371,17 @@ function openSettings(){
       <p class="hint">와인 목록과 기록은 이 폰 안에만 저장됩니다. 폰을 바꾸거나 브라우저 데이터를 지우기 전에 백업 파일을 받아 두세요.</p>
       <div class="acts" style="margin-top:8px"><button type="button" class="btn" data-act="export">백업 파일 저장</button><button type="button" class="btn" data-act="import-pick">백업 불러오기</button></div>
       <input type="file" id="c-import" accept="application/json,.json" hidden>
+    </div>
+    <div class="panel"><h2>자동 백업 (GitHub)</h2>
+      <p class="hint">내용이 바뀌면 잠시 뒤 GitHub의 비공개 저장소에 사본을 올립니다. 폰을 잃거나 브라우저 데이터가 지워져도 여기서 되살릴 수 있습니다. 접근 키는 이 폰에만 저장됩니다.</p>
+      <div class="grid" style="margin-top:8px">
+        <div class="field full"><label for="bk-repo">저장소 (계정/저장소 이름)</label><input id="bk-repo" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(bkCfg().repo||'')}" placeholder="예: Sungwoochoi81/ma-cave-backup"></div>
+        <div class="field full"><label for="bk-token">접근 키 (Fine-grained token)</label><input id="bk-token" type="password" autocomplete="off" value="${esc(bkCfg().token||'')}" placeholder="github_pat_…"></div>
+      </div>
+      <p class="hint" id="bk-status" role="status"></p>
+      <div class="acts" style="margin-top:8px"><button type="button" class="btn primary" data-act="bk-save">저장하고 지금 백업</button><button type="button" class="btn" data-act="bk-restore">GitHub에서 불러오기</button>${bkOn()?'<button type="button" class="btn" data-act="bk-off">자동 백업 끄기</button>':''}</div>
     </div>`);
+  bkStatus();
 }
 
 /* 화면을 여는 함수마다 '다시 여는 방법'을 기록해 뒤로가기에서 쓴다 */
@@ -2378,13 +2477,7 @@ $('#sheet').addEventListener('change',async e=>{
     try{
       const d=JSON.parse(await f.text());
       if(!Array.isArray(d.wines))throw 0;
-      pendingImport={wines:d.wines.filter(x=>x&&x.id),drinks:Array.isArray(d.drinks)?d.drinks.filter(x=>x&&x.id):[],incoming:Array.isArray(d.incoming)?d.incoming.filter(x=>x&&x.id):[],photos:d.photos&&typeof d.photos==='object'?d.photos:{}};
-      /* 무엇이 얼마나 들어 있는지 지금 폰과 백업을 같은 기준으로 나란히 보여 준다(병 수와 종 수, 다 마신 와인 기록, 입고예정, 사진) */
-      const tally=(ws,ds,ins,ph)=>{const have=ws.filter(x=>(x.qty||0)>0);return[['보유 와인',have.length+'종 · '+have.reduce((a,x)=>a+(+x.qty||0),0)+'병'],['다 마신 와인 기록',(ws.length-have.length)+'종'],['마신 기록',ds.length+'건'],['입고예정',ins.length+'건'],['사진',Object.keys(ph||{}).length+'장']]};
-      const now=tally(wines,drinks,incoming,thumbs),bak=tally(pendingImport.wines,pendingImport.drinks,pendingImport.incoming,pendingImport.photos);
-      sheet('백업 불러오기',`<p>지금 폰의 데이터를 지우고 백업 파일의 내용으로 바꿉니다.${d.exportedAt?` 백업한 때: ${esc(String(d.exportedAt).slice(0,16).replace('T',' '))} (UTC)`:''}</p>
-        <table class="cmp"><thead><tr><th></th><th>지금 폰</th><th>백업 파일</th></tr></thead><tbody>${now.map((r,i)=>`<tr${r[1]!==bak[i][1]?' class="diff"':''}><th>${r[0]}</th><td>${esc(r[1])}</td><td>${esc(bak[i][1])}</td></tr>`).join('')}</tbody></table>
-        <p class="hint">${now.every((r,i)=>r[1]===bak[i][1])?'양쪽 숫자가 모두 같습니다.':'숫자가 다른 줄은 굵게 표시했습니다. 백업 쪽이 적으면 불러온 뒤 그만큼 사라집니다.'} 종 수는 와인 기록의 개수이고 병 수와 다릅니다.</p><div class="acts"><button type="button" class="btn" data-act="close">취소</button><button type="button" class="btn danger" data-act="do-import">바꾸기</button></div>`);
+      askImport(d);
     }catch(_){toast('백업 파일을 읽을 수 없습니다.')}
     return;
   }
@@ -2520,6 +2613,13 @@ $('#sheet').addEventListener('click',async e=>{
   else if(a==='save-cfg'){setCfg({key:$('#c-key').value.trim(),model:$('#c-model').value.trim()||DEF.model,web:$('#c-web').checked,mig:'opus-5-5'});closeSheet();render();toast('설정을 저장했습니다.');aiBlocked=false;sweepAi()}
   else if(a==='export'){download('wine-cellar-'+today()+'.json',JSON.stringify({app:'wine-cellar',version:1,exportedAt:new Date().toISOString(),wines,drinks,incoming,photos:thumbs}),'application/json');toast('백업 파일을 저장했습니다.')}
   else if(a==='import-pick')$('#c-import').click();
+  else if(a==='bk-save'){const repo=$('#bk-repo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/+$/,''),token=$('#bk-token').value.trim();
+    if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){toast('저장소를 "계정/저장소 이름" 형식으로 적어 주세요.');return}
+    if(!token){toast('접근 키를 넣어 주세요.');return}
+    if(repo!==bkCfg().repo)bkSet({dataHash:'',photoHash:{},last:0});
+    bkSet({repo,token,err:''});bkPrivOk='';bkRun(true)}
+  else if(a==='bk-restore'){if(!bkOn()){toast('먼저 저장소와 접근 키를 넣고 저장해 주세요.');return}bkRestore()}
+  else if(a==='bk-off'){try{localStorage.removeItem(BK)}catch(_){}clearTimeout(bkTimer);closeSheet();toast('자동 백업을 껐습니다. GitHub에 올라간 사본은 그대로 있습니다.')}
   else if(a==='do-import'){if(pendingImport){wines=pendingImport.wines;drinks=pendingImport.drinks;incoming=pendingImport.incoming||[];imgReplace(pendingImport.photos);pendingImport=null;mergeLocs();persist();closeSheet();render();toast('백업을 불러왔습니다.');sweepAi()}}
   else if(a==='dl-csv'){download('wine-cellar-'+today()+'.csv','﻿'+csv(),'text/csv');toast('CSV 파일을 저장했습니다.')}
   else if(a==='copy-csv'){const t=$('#csv-out');try{await navigator.clipboard.writeText(t.value);toast('복사했습니다.')}catch(_){t.focus();t.select();toast('전체 선택했습니다. 길게 눌러 복사해 주세요.')}}
@@ -2567,6 +2667,7 @@ async function takeShared(){
   if(inFiles.length&&$('#direct-read'))directRead();
 }
 setTimeout(takeShared,300);
+setTimeout(()=>bkRun(),6000); /* 앱을 열 때: 지난번에 못 올린 변경이 있으면 올린다 */
 /* 앱을 열 때 서버에 더 새 버전이 있으면 알려 준다(작업 중인 화면을 건드리지 않도록 알림만 하고, 누르면 새로 받는다) */
 setTimeout(async()=>{const n=await latestBuild();if(n!=null&&n>BUILD.n&&!$('#upd')){const d=document.createElement('button');d.type='button';d.id='upd';d.textContent=`새 버전 ${n}이 있습니다 · 눌러서 받기`;d.addEventListener('click',()=>location.reload());document.body.appendChild(d)}},1500);
 window.__booted=true;

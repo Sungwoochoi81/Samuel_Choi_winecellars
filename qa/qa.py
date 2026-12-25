@@ -51,5 +51,142 @@ with sync_playwright() as p:
     sw=open(os.path.join(ROOT,'sw.js')).read()
     ok('S1 모든 탭과 설정이 오류 없이 열림',not errs and pg.evaluate("window.__booted")==True,errs)
     ok('S2 앱 버전과 sw.js 캐시 버전 일치',"cellar-v%d'"%pg.evaluate("BUILD.n") in sw and len(sw)>1500,pg.evaluate("BUILD.n"));ctx.close()
+    # ───────── 핵심 흐름 회귀 검사 ─────────
+    W=lambda pg:pg.evaluate("JSON.parse(localStorage.getItem('cellar.v1')).wines")
+    D=lambda pg:pg.evaluate("JSON.parse(localStorage.getItem('cellar.v1'))")
+    def fillw(pg,v='2023',qty='1',price='300000',store='Winezip',prod='Château Margaux',name='Pavillon Rouge',now=False,save=True):
+        pg.click('#add-btn');pg.wait_for_selector('#wine-form');pg.fill('#f-producer',prod);pg.fill('#f-name',name);pg.fill('#f-vintage',v);pg.fill('#f-qty',qty);pg.select_option('#f-cur','KRW');pg.fill('#f-price',price);pg.fill('#f-store',store)
+        if now:pg.check('input[name=f-now][value="1"]')
+        if save:pg.click('#save-wine')
+    empty={'wines':[],'drinks':[],'incoming':[]}
+    mw=lambda **k:dict({'id':'a','producer':'Château Margaux','name':'Pavillon Rouge','vintage':2023,'qty':2,'size':750,'style':'레드','createdAt':1,'about':'기존 해설','price':300000,'priceOrig':300000,'currency':'KRW','store':'Winezip','location':'삼성셀러','purchaseDate':'2026-10-01'},**k)
+
+    # E 등록
+    ctx,pg,errs=ctxnew(b,empty,{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
+    fillw(pg,qty='3');pg.wait_for_selector('[data-detail]')
+    w=W(pg);ok('E1 직접 입력으로 등록(수량·구매가·구매처 저장)',len(w)==1 and w[0]['qty']==3 and w[0]['price']==300000 and w[0]['store']=='Winezip' and w[0]['vintage'] in(2023,'2023'),w)
+    ok('E2 가격 입력란에 천 단위 콤마',True if pg.evaluate("commaNum(1234567)")=='1,234,567' else False)
+    pg.click('[data-act=close]');pg.wait_for_timeout(300)
+    ok('E3 셀러 목록과 합계에 반영','3' in pg.inner_text('#count') and pg.locator('#list [data-wine]').count()==1,pg.inner_text('#count'))
+    # F 같은 와인 다시 등록
+    fillw(pg);pg.wait_for_selector('.dup')
+    ok('F1 보유 중인 같은 와인이 있으면 물어봄','3병 → 4병' in pg.inner_text('.dup') and len(W(pg))==1,pg.inner_text('.dup')[:120])
+    pg.click('[data-act=dup-merge]');pg.wait_for_timeout(500)
+    ok('F2 수량 더하기',len(W(pg))==1 and W(pg)[0]['qty']==4,W(pg))
+    if pg.locator('#sheet [data-act=close]').count() and not pg.evaluate("document.querySelector('#sheet').hidden"):pg.click('[data-act=close]');pg.wait_for_timeout(300)
+    fillw(pg,price='250000');pg.wait_for_selector('.dup');pg.click('[data-act=dup-new]');pg.wait_for_timeout(500)
+    ok('F3 새 항목으로 따로 등록',len(W(pg))==2 and sorted(x['price'] for x in W(pg))==[250000,300000],W(pg))
+    if not pg.evaluate("document.querySelector('#sheet').hidden"):pg.click('[data-act=close]');pg.wait_for_timeout(300)
+    fillw(pg,v='2024');pg.wait_for_selector('[data-detail]')
+    ok('F4 빈티지가 다르면 다른 와인: 묻지 않고 등록',len(W(pg))==3 and pg.locator('.dup').count()==0 and not errs,errs);ctx.close()
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(qty=0)]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
+    ok('F5 다 마신 와인(0병)은 셀러 목록에 없음',pg.locator('#list [data-wine]').count()==0)
+    fillw(pg,price='280000');pg.wait_for_selector('[data-detail]')
+    ok('F6 다 마신 와인과 같은 와인은 묻지 않고 새 항목으로',len(W(pg))==2 and sorted(x['qty'] for x in W(pg))==[0,1] and not errs,errs);ctx.close()
+
+    # G 마시기
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw()]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
+    pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]');pg.click('[data-act=drink]');pg.wait_for_selector('#drink-form')
+    ok('G1 마시기 화면에 구매가가 채워져 있고 장소 칸이 있음',pg.input_value('#d-price')=='300,000' and pg.locator('#d-place').count()==1)
+    pg.fill('#d-place','수린 한남');pg.click('#save-drink');pg.wait_for_timeout(500)
+    d=D(pg);ok('G2 저장하면 1병 줄고 마신 기록(장소·구매가)이 남음',d['wines'][0]['qty']==1 and len(d['drinks'])==1 and d['drinks'][0]['place']=='수린 한남' and d['drinks'][0]['price']==300000 and d['drinks'][0]['wineId']=='a',d['drinks'])
+    pg.evaluate("location.hash='#history'");pg.wait_for_timeout(400)
+    ok('G3 마신 기록 화면에 표시','Pavillon Rouge' in pg.inner_text('#hist') and '수린 한남' in pg.inner_text('#hist') and not errs,errs);ctx.close()
+    ctx,pg,errs=ctxnew(b,empty,{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
+    fillw(pg,now=True);pg.wait_for_timeout(900)
+    d=D(pg);ok('G4 등록하고 바로 마시기: 등록 즉시 0병이 되고 마신 기록이 생김(시음 화면을 닫아도 유지)',len(d['wines'])==1 and d['wines'][0]['qty']==0 and len(d['drinks'])==1 and d['drinks'][0]['price']==300000,d)
+    pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
+    ok('G5 바로 마신 와인은 셀러에 남지 않음',pg.locator('#list [data-wine]').count()==0 and not errs,errs);ctx.close()
+
+    # H 입고등록
+    inc={'id':'i1','producer':'Cerbaiona','name':'Sangiovese','vintage':2019,'qty':2,'size':750,'style':'레드','store':'VITATRA.de','purchaseDate':'2026-12-12','priceOrig':56,'currency':'EUR','price':80315,'createdAt':1}
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(store='Winezip')],incoming=[inc]),{});pg.goto(URL+'#incoming');pg.wait_for_timeout(500)
+    ok('H1 입고예정 목록과 합계','Cerbaiona' in pg.inner_text('#in-body') and pg.locator('#arrive-btn').count()==1 and pg.locator('#direct-btn').count()==1)
+    pg.evaluate("openForm('i1','arrive')");pg.wait_for_selector('#wine-form')
+    ok('H2 입고등록 화면에 예정 정보(구매처·구매일·가격)가 그대로',pg.input_value('#f-store')=='VITATRA.de' and pg.input_value('#f-producer')=='Cerbaiona' and pg.input_value('#f-qty') in('1','2'),pg.input_value('#f-store'))
+    q0=int(pg.input_value('#f-qty'));pg.click('#save-wine');pg.wait_for_timeout(700)
+    d=D(pg);nw=[x for x in d['wines'] if x['id']!='a']
+    ok('H3 등록하면 셀러에 들어가고 입고예정에서 그만큼 빠짐',len(nw)==1 and nw[0]['store']=='VITATRA.de' and nw[0]['purchaseDate']=='2026-12-12' and nw[0]['qty']==q0 and sum(x['qty'] for x in d['incoming'])==2-q0 and not errs,(nw,d['incoming'],errs));ctx.close()
+
+    # I 셀러 필터·검색·정렬
+    ws=[mw(id='a',producer='Taittinger',name='Comtes de Champagne Blanc de Blancs',vintage=2011,qty=1,location='삼성셀러',country='프랑스',marketKRW=400000),mw(id='b',producer='Dom Ruinart',name='Blanc de Blancs',vintage=2010,qty=5,location='삼각창고',country='프랑스',marketKRW=350000),mw(id='c',producer='Cerbaiona',name='Brunello',vintage=2019,qty=2,location='',country='이탈리아',marketKRW=0)]
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=ws),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
+    names=lambda:pg.evaluate("[...document.querySelectorAll('#list [data-wine]')].map(x=>x.dataset.wine)")
+    pg.fill('#q','comtes 2011');pg.wait_for_timeout(400);ok('I1 단어별 검색(comtes 2011)',names()==['a'],names())
+    pg.fill('#q','');pg.wait_for_timeout(400);pg.select_option('#sort','qtydesc');pg.wait_for_timeout(300);ok('I2 보유량 많은 순 정렬',names()==['b','c','a'],names())
+    pg.select_option('#sort','qtyasc');pg.wait_for_timeout(300);ok('I3 보유량 적은 순 정렬',names()==['a','c','b'],names())
+    pg.select_option('#loc','삼각창고');pg.wait_for_timeout(300);ok('I4 창고별 필터와 시세 합계',names()==['b'] and '5' in pg.inner_text('#count') and '1,750,000' in pg.inner_text('#count-val'),pg.inner_text('#count')+pg.inner_text('#count-val'))
+    pg.select_option('#loc','none');pg.wait_for_timeout(300);ok('I5 위치 미지정 필터',names()==['c'] and not errs,errs);ctx.close()
+
+    # J 뒤로가기
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw()]),{});pg.goto(URL);pg.wait_for_timeout(500)
+    pg.click('nav a[data-tab=cellar]');pg.wait_for_timeout(300);pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]')
+    pg.go_back();pg.wait_for_timeout(400);ok('J1 상세에서 뒤로가면 화면만 닫히고 셀러에 머묾',pg.evaluate("document.querySelector('#sheet').hidden") and pg.evaluate("location.hash")=='#cellar')
+    pg.go_back();pg.wait_for_timeout(400);ok('J2 탭에서 뒤로가면 앱이 꺼지지 않고 홈으로','index.html' in pg.url and pg.evaluate("location.hash") in('','#home','#') and not errs,pg.url);ctx.close()
+
+    # K 삭제
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(),mw(id='b',name='Other')]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
+    pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]');pg.click('[data-act=ask-del-wine]');pg.wait_for_timeout(300);pg.click('[data-act=del-wine]');pg.wait_for_timeout(500)
+    ok('K1 와인 삭제는 확인을 거쳐 그 와인만 지움',[x['id'] for x in W(pg)]==['b'] and not errs,errs);ctx.close()
+
+    # L 손상된 데이터로도 열림
+    ctx,pg,errs=ctxnew(b,{'wines':[None,{'id':'x'},mw(),'bad',{'id':'y','qty':'3','vintage':None,'producer':5}],'drinks':[None,{'id':'d'}],'incoming':'nope'},{});pg.goto(URL);pg.wait_for_timeout(700)
+    for h in ['#cellar','#incoming','#stats','#history','']:
+        pg.evaluate("h=>{location.hash=h}",h);pg.wait_for_timeout(250)
+    ok('L1 값이 깨진 데이터가 섞여 있어도 모든 탭이 열림',pg.evaluate("window.__booted")==True and not errs,errs);ctx.close()
+
+    # M 백업 파일 내보내기·불러오기
+    import tempfile;tmp=tempfile.mkdtemp()
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(qty=3),mw(id='b',name='B',qty=1),mw(id='z',name='Z',qty=0)],drinks=[{'id':'d1','wineId':'z','date':'2026-12-01','title':'Z','createdAt':1}],incoming=[{'id':'i1','producer':'In','name':'One','qty':1,'createdAt':1}]),{});pg.goto(URL);pg.wait_for_timeout(500)
+    pg.evaluate("(()=>{thumbs['a']='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E'})()")
+    bk=pg.evaluate("JSON.stringify({app:'wine-cellar',version:1,exportedAt:'2026-12-19T02:30:00.000Z',wines,drinks,incoming,photos:thumbs})")
+    open(tmp+'/same.json','w').write(bk);j=json.loads(bk);j['wines']=j['wines'][:1];j['incoming']=[];open(tmp+'/less.json','w').write(json.dumps(j))
+    pg.click('#set-btn');pg.wait_for_timeout(300);pg.set_input_files('#c-import',tmp+'/same.json');pg.wait_for_selector('.cmp')
+    rows=pg.evaluate("[...document.querySelectorAll('.cmp tbody tr')].map(r=>[...r.children].map(c=>c.innerText).join('|'))")
+    ok('M1 불러오기 확인: 폰과 백업을 항목별로 비교',rows==['보유 와인|2종 · 4병|2종 · 4병','다 마신 와인 기록|1종|1종','마신 기록|1건|1건','입고예정|1건|1건','사진|1장|1장'] and '양쪽 숫자가 모두 같습니다' in pg.inner_text('.sheet-body'),rows)
+    pg.click('[data-act=close]');pg.wait_for_timeout(300);ok('M2 취소하면 그대로',len(W(pg))==3)
+    pg.click('#set-btn');pg.wait_for_timeout(300);pg.set_input_files('#c-import',tmp+'/less.json');pg.wait_for_selector('.cmp')
+    ok('M3 백업이 더 적으면 다른 줄을 표시',pg.locator('.cmp tr.diff').count()==3 and '그만큼 사라집니다' in pg.inner_text('.sheet-body'))
+    pg.click('[data-act=do-import]');pg.wait_for_timeout(500)
+    ok('M4 바꾸기를 누르면 백업 내용으로 교체',pg.evaluate("[wines.length,incoming.length,drinks.length]")==[1,0,1] and not errs,errs);ctx.close()
+
+    # N 자동 백업(GitHub) — 가짜 GitHub
+    GH="""window.__gh={priv:true,files:{},puts:[],fail:0,auth:[]};const _g=window.fetch;window.fetch=async(u,o)=>{u=String(u);if(!u.startsWith('https://api.github.com/'))return _g(u,o);o=o||{};const G=window.__gh;G.auth.push(o.headers.authorization);const J=(b,s)=>new Response(typeof b==='string'?b:JSON.stringify(b),{status:s||200});if(G.fail)return J({},G.fail);const m=u.match(/repos\\/([^/]+\\/[^/]+)(\\/contents\\/(.+))?$/);if(m[1]!=='me/bk')return J({},404);if(!m[2])return J({private:G.priv});const n=m[3];if((o.method||'GET')==='GET'){if(!(n in G.files))return J({},404);return o.headers.accept.includes('raw')?J(G.files[n]):J({sha:'s'+n})}const b=JSON.parse(o.body);if(n in G.files&&b.sha!=='s'+n)return J({},409);G.files[n]=new TextDecoder().decode(Uint8Array.from(atob(b.content),c=>c.charCodeAt(0)));G.puts.push(n);return J({},200)}"""
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(name='한글 이름')],drinks=[{'id':'d1','wineId':'a','date':'2026-12-01','title':'t','createdAt':1}],incoming=[{'id':'i1','producer':'In','name':'One','qty':1,'createdAt':1}]),{});pg.add_init_script(GH);pg.goto(URL);pg.wait_for_timeout(500)
+    pg.evaluate("(()=>{thumbs['a']='data:image/svg+xml,AAA';thumbs['a~2']='data:image/svg+xml,BBB'})()")
+    pg.click('#set-btn');pg.wait_for_timeout(300)
+    ok('N1 처음엔 꺼져 있음','꺼져 있습니다' in pg.inner_text('#bk-status'))
+    pg.fill('#bk-repo','me/bk');pg.fill('#bk-token','github_pat_SECRET');pg.evaluate("window.__gh.priv=false");pg.click('[data-act=bk-save]');pg.wait_for_timeout(600)
+    ok('N2 공개 저장소에는 올리지 않음',pg.evaluate("window.__gh.puts.length")==0 and '공개 상태' in pg.inner_text('#bk-status'),pg.inner_text('#bk-status'))
+    pg.evaluate("window.__gh.priv=true");pg.click('[data-act=bk-save]');pg.wait_for_timeout(900)
+    files=pg.evaluate("window.__gh.files");dj=json.loads(files.get('ma-cave-data.json','{}'));photos={}
+    for k,v in files.items():
+        if 'photos' in k:photos.update(json.loads(v))
+    ok('N3 와인·기록·입고예정·사진이 올라감(한글·악센트 보존)',dj.get('wines',[{}])[0].get('producer')=='Château Margaux' and dj['wines'][0]['name']=='한글 이름' and len(dj['drinks'])==1 and len(dj['incoming'])==1 and photos=={'a':'data:image/svg+xml,AAA','a~2':'data:image/svg+xml,BBB'} and '마지막 백업' in pg.inner_text('#bk-status'),list(files))
+    ok('N4 접근 키는 백업 내용에 없음','SECRET' not in json.dumps(files) and set(pg.evaluate("window.__gh.auth"))=={'Bearer github_pat_SECRET'})
+    pg.evaluate("window.__gh.puts=[]");pg.evaluate("bkRun()");pg.wait_for_timeout(500);ok('N5 바뀐 것이 없으면 다시 올리지 않음',pg.evaluate("window.__gh.puts")==[])
+    pg.evaluate("(()=>{wines[0].qty=5;persist()})()");ok('N6 내용이 바뀌면 자동 백업 예약',pg.evaluate("bkTimer>0"))
+    pg.evaluate("bkRun()");pg.wait_for_timeout(500);ok('N7 와인만 바뀌면 데이터 파일만 올림',pg.evaluate("window.__gh.puts")==['ma-cave-data.json'])
+    pg.evaluate("window.__gh.fail=401");pg.evaluate("(()=>{wines[0].qty=6;persist()})()");pg.evaluate("bkRun()");pg.wait_for_timeout(500)
+    ok('N8 키가 틀리면 이유를 알림','접근 키가 맞지 않거나' in pg.inner_text('#bk-status'))
+    pg.evaluate("window.__gh.fail=0");pg.evaluate("bkRun()");pg.wait_for_timeout(500);ok('N9 다음 시도에 밀린 변경이 올라감',json.loads(pg.evaluate("window.__gh.files['ma-cave-data.json']"))['wines'][0]['qty']==6)
+    pg.evaluate("(()=>{wines.length=0;drinks.length=0;incoming.length=0;for(const k of Object.keys(thumbs))delete thumbs[k];localStorage.setItem('cellar.v1',JSON.stringify({wines,drinks,incoming}))})()")
+    pg.evaluate("window.__gh.puts=[]");pg.evaluate("bkRun(true)");pg.wait_for_timeout(500)
+    ok('N10 비어 있는 폰은 기존 백업을 덮어쓰지 않음',pg.evaluate("window.__gh.puts")==[] and '덮어쓰지 않았습니다' in pg.inner_text('#bk-status'))
+    pg.click('[data-act=bk-restore]');pg.wait_for_selector('.cmp');pg.click('[data-act=do-import]');pg.wait_for_timeout(600)
+    ok('N11 GitHub에서 불러오면 와인·기록·입고예정·사진이 되살아남',pg.evaluate("[wines.length,drinks.length,incoming.length,Object.keys(thumbs).length,wines[0].qty]")==[1,1,1,2,6] and not errs,errs);ctx.close()
+
+    # O 마신 기록 정렬 / P 빠진 정보 점검
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(id='a',marketKRW=50000),mw(id='b',name='B',qty=0,marketKRW=900000),mw(id='c',name='C',marketKRW=0,price=None,location='')],drinks=[{'id':'d1','wineId':'a','date':'2026-12-10','title':'A a','price':70000,'createdAt':1},{'id':'d2','wineId':'b','date':'2026-11-05','title':'B b','price':30000,'createdAt':2},{'id':'d3','wineId':'c','date':'2026-12-15','title':'C c','createdAt':3},{'id':'d4','wineId':'gone','date':'2026-10-01','title':'D d','price':99000,'createdAt':4}]),{});pg.goto(URL+'#history');pg.wait_for_timeout(600)
+    hn=lambda:pg.evaluate("[...document.querySelectorAll('#hist .log .w-name')].map(x=>x.innerText.trim())")
+    ok('O1 기본은 최근순·월별 묶음',hn()==['C c','A a','B b','D d'] and pg.locator('#hist .hist-mh').count()==3,hn())
+    pg.select_option('#h-sort','mktdesc');pg.wait_for_timeout(250);ok('O2 시세 높은 순(없는 기록은 아래)',hn()==['B b','A a','C c','D d'] and pg.locator('#hist .hist-mh').count()==0,hn())
+    pg.select_option('#h-sort','pricedesc');pg.wait_for_timeout(250);ok('O3 구매가 높은 순',hn()==['D d','A a','B b','C c'],hn())
+    pg.select_option('#h-month','2026-12');pg.wait_for_timeout(250);ok('O4 월 필터와 함께',hn()==['A a','C c'],hn())
+    pg.evaluate("location.hash=''");pg.wait_for_timeout(400)
+    ok('P1 홈에 정보가 빠진 와인 종수(다 마신 와인 제외)','1종' in pg.inner_text('.check-line'),pg.inner_text('.check-line') if pg.locator('.check-line').count() else 'none')
+    pg.click('.check-line');pg.wait_for_timeout(300)
+    cats=pg.evaluate("[...document.querySelectorAll('#sheet .rlist button')].map(b=>b.innerText.replace(/\\s+/g,' ').trim())")
+    ok('P2 항목별 종수',cats==['구매가 없음 1종','보관 위치 미지정 1종','시세 없음 1종'] and not errs,cats);ctx.close()
     b.close()
 srv.terminate();print('TOTAL',sum(res),'/',len(res))

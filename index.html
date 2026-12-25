@@ -1231,6 +1231,9 @@ function openDirect(){
 async function fxKRW(cur){ /* 1 단위 통화당 원 */
   try{const r=await fetch('https://api.frankfurter.dev/v1/latest?base='+cur+'&symbols=KRW');const j=await r.json();const k=j&&j.rates&&Number(j.rates.KRW);if(!r.ok||!(k>0))throw 0;return{rate:k,date:j.date||today()}}catch(_){return null}
 }
+/* 이미 쓰고 있는 구매처 이름(입고예정 먼저, 그다음 셀러). 직구 내역을 읽을 때 같은 가게를 다른 표기로 또 만들지 않게 한다 */
+function knownStores(){const seen=new Map();for(const x of[...incoming,...wines]){const v=String(x.store||'').trim(),k=nkey(v);if(v&&k&&!seen.has(k))seen.set(k,v)}return[...seen.values()].slice(0,80)}
+function storeFit(v){v=String(v||'').trim();if(!v)return v;const k=nkey(v);return knownStores().find(x=>nkey(x)===k)||v}
 async function directRead(){
   const st=$('#direct-status'),btn=$('#direct-read'),note=$('#direct-note').value.trim();
   if(!inFiles.length){st.textContent='먼저 구매 내역 캡처나 파일을 올려 주세요.';return}
@@ -1243,12 +1246,12 @@ async function directRead(){
   }
   content.push({type:'text',text:`첨부한 자료는 와인 온라인 구매(직구) 내역이다. 주문한 와인을 한 종류씩 읽어 아래 형식의 JSON 객체 하나만 답하라. 다른 글은 쓰지 마라.
 {"items":[{"producer": 생산자명(원어), "name": 와인명(원어, 생산자명과 빈티지 제외), "vintage": 연도 숫자. 논빈티지는 "NV", 멀티 빈티지는 "MV", "style": "레드"|"화이트"|"스파클링"|"로제 샴페인"|"로제"|"디저트"|"주정강화"(샹파뉴 지역의 로제 스파클링은 "로제 샴페인", 그 밖의 스파클링은 "스파클링"), "country": 국가(한국어), "region": 지역(영문), "appellation": 마을/밭(원어), "classification": 등급 또는 "", "grape": 품종(영문, 쉼표 구분), "size": 용량 ml 숫자(안 보이면 750), "qty": 주문 수량 숫자, "unitPrice": 1병 가격 숫자(결제 통화 기준, 배송비·세금 제외. 여러 병 합계만 있으면 수량으로 나눈다), "currency": "KRW"|"EUR"|"USD"|"JPY", "purchaseDate": 주문일 YYYY-MM-DD, "store": 구매처(사이트·가게 이름), "eta": 도착 예정일 YYYY-MM-DD 또는 ""}], "reply": 읽은 내용을 한국어 한 문장으로}
-자료에 보이는 값만 적고, 읽을 수 없는 값은 "" 또는 null로 둔다. 국가·지역·품종·스타일은 와인 이름과 생산자로부터 추론해도 된다. 와인이 아닌 상품, 배송비, 할인 줄은 넣지 않는다. 오늘은 ${today()}.${note?'\n사용자가 덧붙인 말(자료에 없는 값을 채우는 데만 쓴다): '+JSON.stringify(note):''}`});
+자료에 보이는 값만 적고, 읽을 수 없는 값은 "" 또는 null로 둔다. 국가·지역·품종·스타일은 와인 이름과 생산자로부터 추론해도 된다. 와인이 아닌 상품, 배송비, 할인 줄은 넣지 않는다. 오늘은 ${today()}. 주문일이 자료에 보이지 않으면 purchaseDate는 ""로 둔다.${knownStores().length?'\n사용자가 이미 쓰는 구매처 이름 목록: '+JSON.stringify(knownStores())+'. 자료의 구매처가 이 목록의 한 곳과 같은 가게라고 판단되면(한글·영문 표기나 띄어쓰기, 도메인·법인 표기만 다른 경우. 예: "엑스와인"과 "XWINE") store에는 목록에 있는 표기를 그대로 적는다. 같은 가게가 목록에 없을 때만 자료에 보이는 이름을 적는다.':''}${note?'\n사용자가 덧붙인 말(자료에 없는 값을 채우는 데만 쓴다): '+JSON.stringify(note):''}`});
   btn.disabled=true;st.textContent='AI가 구매 내역을 읽는 중입니다. 30초쯤 걸릴 수 있습니다…';
   let r;
   try{r=parseJSON((await callClaude(content,false,6000)).text)}
   catch(e){if($('#direct-status')){$('#direct-status').textContent=aiMsg(e);$('#direct-read').disabled=false}return}
-  const items=[];
+  const items=[],known0=new Set(knownStores().map(nkey)),newStores=new Set();let noDate=0;
   for(const it of Array.isArray(r.items)?r.items.slice(0,100):[]){
     if(!it||typeof it!=='object')continue;
     const c=askNorm({},{...it,price:undefined});delete c.price;
@@ -1257,6 +1260,8 @@ async function directRead(){
     const p=num(it.unitPrice),cur=CURS.includes(it.currency)?it.currency:'KRW';
     if(p>0){w.priceOrig=p;w.currency=cur}
     if(/^\d{4}-\d{2}-\d{2}$/.test(String(it.eta||'')))w.eta=it.eta;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(String(w.purchaseDate||''))){w.purchaseDate=today();noDate++} /* 주문일을 못 읽으면 등록하는 날로 */
+    if(w.store){w.store=storeFit(w.store);if(known0.size&&!known0.has(nkey(w.store)))newStores.add(w.store)}
     items.push(w);
   }
   if(!items.length){if($('#direct-status')){$('#direct-status').textContent=(r.reply?String(r.reply).slice(0,200)+' ':'')+'와인을 읽지 못했습니다. 더 또렷한 캡처를 올리거나 직접 입력해 주세요.';$('#direct-read').disabled=false}return}
@@ -1268,14 +1273,18 @@ async function directRead(){
   }
   if(!$('#direct-status'))return; /* 기다리는 동안 화면을 닫았으면 버린다 */
   inDraft=inDraft.concat(items);inFiles=[];
+  reviewNotes=[];
+  if(noDate)reviewNotes.push(`주문일을 찾지 못해 ${noDate===items.length?'':noDate+'종은 '}오늘(${today()})로 넣었습니다.`);
+  if(newStores.size)reviewNotes.push(`구매처 ${[...newStores].map(x=>'"'+x+'"').join(', ')}은(는) 지금까지 쓰던 구매처 이름 중에 같은 곳을 찾지 못해 읽은 대로 적었습니다. 기존 구매처와 같은 곳이면 수정을 눌러 이름을 맞춰 주세요.`);
   sheetStack.length=0;reviewMsg=String(r.reply||'').slice(0,200);openReview();
 }
-let reviewMsg='';
+let reviewMsg='',reviewNotes=[];
 function openReview(){
   const msg=reviewMsg;
   if(!inDraft.length){openDirect();return}
   const tot=inDraft.reduce((a,x)=>a+inAmt(x),0);
   sheet('직구 내역 확인',`${msg?`<p class="hint" style="font-size:14px;color:var(--ink);margin:0">${esc(msg)}</p>`:''}
+    ${reviewNotes.length?`<div class="shot-tip" id="review-notes">${reviewNotes.map(x=>`<p style="margin:0">${esc(x)}</p>`).join('')}</div>`:''}
     <p class="hint" style="margin:0">읽은 내용을 확인하고, 틀린 곳은 수정을 눌러 고치세요. 확정하면 입고예정에 들어갑니다.</p>
     ${inDraft.map((x,i)=>`<div class="chg"><span class="who">${esc(inName(x))}</span>
       <span class="line">${esc([Math.max(0,x.qty||0)+'병',x.priceOrig!=null?(x.price!=null?'병당 '+priceText(x):`병당 ${CSYM[x.currency]||''}${amt(x.priceOrig)} ${x.currency} (환율을 불러오지 못해 원화 환산 없음)`):'가격 없음'].join(' · '))}</span>
@@ -1289,7 +1298,7 @@ function commitDraft(){
   if(!inDraft.length)return closeSheet();
   const n=inDraft.length;inDraft.forEach((x,i)=>incoming.push({...x,id:newId()+i,createdAt:Date.now()+i}));
   if(!persist()){incoming.splice(-n,n);return}
-  inDraft=[];inFiles=[];reviewMsg='';closeSheet();toast(`입고예정에 ${n}종을 등록했습니다.`);
+  inDraft=[];inFiles=[];reviewMsg='';reviewNotes=[];closeSheet();toast(`입고예정에 ${n}종을 등록했습니다.`);
   if(route()==='incoming')render();else go('incoming');
 }
 
@@ -2223,7 +2232,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:97,date:'2026-12-19',notes:[
+const BUILD={n:98,date:'2026-12-25',notes:[
+  '직구등록: 주문일을 못 읽으면 등록일로 채움, 구매처는 이미 쓰는 이름(예: XWINE)에 맞춰 저장',
   '등록: 다 마신 와인(0병)은 "이미 있는 항목"으로 묻지 않고 새 항목으로 등록',
   '설정: GitHub 비공개 저장소로 자동 백업, GitHub에서 불러오기',
   '마신 기록: 시세·구매가 순 정렬 추가, 기록마다 현재 시세 표시',

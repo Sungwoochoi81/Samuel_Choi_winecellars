@@ -11,7 +11,7 @@ PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKm
 def ctxnew(b,data,reply,touch=False):
     ctx=b.new_context(viewport={'width':412,'height':900},service_workers='block',has_touch=touch);pg=ctx.new_page();errs=[]
     pg.on('pageerror',lambda e:errs.append(str(e)))
-    pg.add_init_script("localStorage.setItem('cellar.v1',%s);localStorage.setItem('cellar.cfg',JSON.stringify({key:'k',model:'claude-opus-5-5',web:false,mig:'opus-5-5'}));window.__reply=%s;window.__prompts=[];const _f=window.fetch;window.fetch=async(u,o)=>{if(String(u).includes('api.anthropic.com')){const b=JSON.parse(o.body);window.__prompts.push(JSON.stringify(b.messages));return new Response(JSON.stringify({content:[{type:'text',text:JSON.stringify(window.__reply)}],stop_reason:'end_turn',usage:{}}),{status:200})}if(String(u).includes('open.er-api')||String(u).includes('frankfurter')||String(u).includes('exchangerate'))return new Response(JSON.stringify({rates:{KRW:1400},result:'success'}),{status:200});return _f(u,o)}"%(json.dumps(json.dumps(data)),json.dumps(reply)))
+    pg.add_init_script("localStorage.setItem('cellar.v1',%s);localStorage.setItem('cellar.cfg',JSON.stringify({key:'k',model:'claude-opus-5-5',web:false,mig:'opus-5-5'}));window.__reply=%s;window.__prompts=[];const _f=window.fetch;window.fetch=async(u,o)=>{if(String(u).includes('api.anthropic.com')){if(window.__hang)return new Promise((res,rej)=>{o.signal.addEventListener('abort',()=>rej(new DOMException('aborted','AbortError')))});const b=JSON.parse(o.body);window.__prompts.push(JSON.stringify(b.messages));return new Response(JSON.stringify({content:[{type:'text',text:JSON.stringify(window.__reply)}],stop_reason:'end_turn',usage:{}}),{status:200})}if(String(u).includes('open.er-api')||String(u).includes('frankfurter')||String(u).includes('exchangerate'))return new Response(JSON.stringify({rates:{KRW:1400},result:'success'}),{status:200});return _f(u,o)}"%(json.dumps(json.dumps(data)),json.dumps(reply)))
     return ctx,pg,errs
 def read(pg):
     pg.goto(URL+'#incoming');pg.wait_for_timeout(500);pg.click('#direct-btn');pg.wait_for_timeout(300)
@@ -276,5 +276,16 @@ with sync_playwright() as p:
     pg.evaluate("location.hash='#cellar'");pg.wait_for_timeout(400);first=pg.evaluate("document.querySelector('#list [data-wine]').dataset.wine");pg.tap('#list [data-wine]');pg.wait_for_selector('[data-detail]')
     pg.evaluate(SW,['#sheet [data-detail]',300,80]);pg.wait_for_timeout(500)
     ok('Z3 상세 화면에서 밀면 다음 와인',pg.evaluate("document.querySelector('#sheet [data-detail]').dataset.detail")!=first and not errs,errs);ctx.close()
+    # AA AI 대화가 멈춘 것처럼 보일 때: 시간 표시·중단·시간 초과
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw()]),{'updates':[],'reply':'네, 레드 와인입니다.'});pg.goto(URL);pg.wait_for_timeout(500)
+    pg.click('#ai-btn');pg.wait_for_selector('#askall-text');pg.evaluate("window.__hang=true")
+    pg.fill('#askall-text','이건 레드와인이지?');pg.evaluate("(()=>{chatSend('all');return 1})()");pg.wait_for_selector('[data-act=chat-stop]');pg.wait_for_timeout(2300)
+    ok('AA1 기다리는 동안 지난 시간이 올라가고 중단 버튼이 있음',pg.inner_text('#chat-el') in('2초','3초'),pg.inner_text('#chat-el'))
+    pg.click('[data-act=chat-stop]');pg.wait_for_timeout(400)
+    ok('AA2 중단하면 바로 멈추고 다시 보낼 수 있음','중단했습니다' in pg.inner_text('#chat-log') and pg.locator('[data-act=chat-stop]').count()==0 and pg.evaluate("chats.all.busy")=='',pg.inner_text('#chat-log')[-120:])
+    pg.evaluate("AI_TIMEOUT=600");pg.fill('#askall-text','다시');pg.evaluate("(()=>{chatSend('all');return 1})()");pg.wait_for_timeout(1300)
+    ok('AA3 답이 끝내 안 오면 스스로 멈추고 이유를 알림','답이 오지 않아 멈췄습니다' in pg.inner_text('#chat-log') and pg.evaluate("chats.all.busy")=='',pg.inner_text('#chat-log')[-160:])
+    pg.evaluate("AI_TIMEOUT=180000;window.__hang=false");pg.fill('#askall-text','다시 한 번');pg.evaluate("chatSend('all')");pg.wait_for_timeout(800)
+    ok('AA4 그 뒤에 다시 보내면 정상적으로 답을 받음','레드 와인입니다' in pg.inner_text('#chat-log') and pg.evaluate("aiAborts.size")==0 and not errs,errs);ctx.close()
     b.close()
 srv.terminate();print('TOTAL',sum(res),'/',len(res))

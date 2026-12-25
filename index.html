@@ -774,6 +774,8 @@ async function onPhotos(files){const fs=[...(files||[])];for(let i=0;i<fs.length
 function download(name,text,type){const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 
 /* ---------- Claude API (key stays on this phone) ---------- */
+let AI_TIMEOUT=180000;const aiAborts=new Set();
+function aiStop(){for(const a of aiAborts){a.why='stopped';a.abort()}}
 async function callClaude(content,useWeb,maxTokens){
   const cfg=getCfg();if(!cfg.key)throw{code:'no_key'};
   const msgs=[{role:'user',content}];let text='';const cited=[],found=[];
@@ -781,10 +783,13 @@ async function callClaude(content,useWeb,maxTokens){
     const body={model:cfg.model||DEF.model,max_tokens:maxTokens||3000,messages:msgs};
     if(useWeb)body.tools=[{type:'web_search_20250305',name:'web_search',max_uses:4}];
     let r,j;
+    /* 응답이 끝없이 안 오면(통신 전환, 화면 꺼짐 등으로 연결이 끊긴 경우) 기다리다 멈춘 것처럼 보인다. 3분이 지나면 끊고 알린다. 대화창의 '중단'도 이 손잡이를 쓴다 */
+    const ac=new AbortController(),timer=setTimeout(()=>{ac.why='timeout';ac.abort()},AI_TIMEOUT);aiAborts.add(ac);
     try{
-      r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});
+      r=await fetch('https://api.anthropic.com/v1/messages',{signal:ac.signal,method:'POST',headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});
       j=await r.json();
-    }catch(_){throw{code:'network'}}
+    }catch(_){throw{code:ac.signal.aborted?(ac.why||'stopped'):'network'}}
+    finally{clearTimeout(timer);aiAborts.delete(ac)}
     if(!r.ok)throw{code:r.status===401?'bad_key':r.status===429?'rate_limited':r.status===404?'bad_model':'api',message:j&&j.error&&j.error.message};
     for(const b of j.content||[]){
       if(b.type==='text'){text+=b.text;for(const c of b.citations||[])if(c.url&&!cited.some(x=>x.url===c.url))cited.push({title:c.title||c.url,url:c.url})}
@@ -831,6 +836,8 @@ function aiMsg(e){
     case'rate_limited':return'요청이 많거나 사용 한도에 닿았습니다. 잠시 뒤에 다시 시도해 주세요.';
     case'image_rejected':return'사진을 읽을 수 없습니다. 다른 사진으로 시도해 주세요.';
     case'network':return'인터넷 연결을 확인해 주세요.';
+    case'timeout':return'3분을 기다렸지만 AI의 답이 오지 않아 멈췄습니다. 통신이 바뀌었거나(와이파이↔데이터) 연결이 끊겼을 수 있습니다.';
+    case'stopped':return'중단했습니다.';
     case'invalid_json':return'결과를 받지 못했습니다. 다시 시도해 주세요.';
     default:return'AI 요청에 실패했습니다.'+(e&&e.message?' ('+String(e.message).slice(0,80)+')':'');
   }
@@ -1891,6 +1898,8 @@ function chatFilesUI(){
   const p=chatP(chatScope),el=$('#'+p+'-files');if(!el)return;
   el.innerHTML=chatOf(chatScope).files.map((f,i)=>`<span class="chip${f.kind==='image'?' ph':''}">${f.kind==='image'?`<img src="data:image/jpeg;base64,${f.data}" alt="${esc(f.name||'사진')}">`:`<span class="nm">${esc(f.name||'파일')}</span>`}<button type="button" class="x" data-act="${p}-unfile" data-i="${i}" aria-label="${esc(f.name||'파일')} 첨부 취소">×</button></span>`).join('');
 }
+const chatEl=c=>c.t0?Math.max(0,Math.round((Date.now()-c.t0)/1000))+'초':'';
+setInterval(()=>{const el=document.getElementById('chat-el');if(el){const c=chats[chatScope];if(c&&c.busy)el.textContent=chatEl(c)}},1000);
 function chatRender(){
   const el=$('#chat-log');if(!el)return;
   const scope=chatScope,all=scope==='all',p=chatP(scope),c=chatOf(scope);
@@ -1902,7 +1911,7 @@ function chatRender(){
           ?`<div class="acts"><button type="button" class="btn" data-act="${p}-cancel" data-i="${i}">취소</button><button type="button" class="btn ${m.plan.del?'danger':'primary'}" data-act="${m.plan.del?'del-wine':p+'-apply'}" data-i="${i}"${all?'':` data-id="${esc(scope)}"`}>${m.plan.del?'삭제':'확정'}</button></div>`
           :`<p class="msg-state ${m.state}">${m.state==='applied'?'✓ '+esc(m.note||'반영했습니다.'):'반영하지 않았습니다.'}</p>`)
         :m.note?`<p class="msg-state applied">✓ ${esc(m.note)}</p>`:''}</div>`).join('')
-    +(c.busy?`<div class="msg ai typing"><p>${esc(c.busy)}</p></div>`:'');
+    +(c.busy?`<div class="msg ai typing"><p>${esc(c.busy)} <span id="chat-el">${chatEl(c)}</span></p><p class="hint" style="margin:0">와인이 많으면 1분 넘게 걸릴 수 있습니다. 기다리는 동안 이 화면을 켜 두세요.</p><div class="acts"><button type="button" class="btn small" data-act="chat-stop">중단</button></div></div>`:'');
   const nb=$('#sheet [data-act=chat-new]');if(nb)nb.hidden=!c.msgs.length||!!c.busy;
   const sb=$('#'+p+'-send');if(sb)sb.disabled=!!c.busy;
   chatFilesUI();
@@ -1938,7 +1947,7 @@ async function chatSend(scope){
   c.msgs.push({role:'me',text,files:shown,sent:files});
   ta.value='';
   c.busy=files.length?(all?'AI가 첨부 파일과 셀러를 살펴보는 중입니다…':'AI가 첨부 파일을 읽고 고칠 내용을 정리하는 중입니다…'):all?'AI가 셀러를 살펴보는 중입니다…':'AI가 고칠 내용을 정리하는 중입니다…';
-  chatRender();
+  c.t0=Date.now();chatRender();
   let msg;
   try{msg=all?await askAllAi(text,files,hist):await askAi(scope,text,files,hist)}
   catch(e){msg={role:'ai',text:aiMsg(e)+' 다시 보내 주세요.',err:true}}
@@ -2235,7 +2244,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:99,date:'2026-12-25',notes:[
+const BUILD={n:100,date:'2026-12-25',notes:[
+  'AI 대화: 기다린 시간 표시, 중단 버튼, 3분 넘게 답이 없으면 스스로 멈추고 알림',
   '수량 칸에 − / + 버튼 추가(등록·수정·입고등록·직구 내역 수정)',
   '직구등록: 주문일을 못 읽으면 등록일로 채움, 구매처는 이미 쓰는 이름(예: XWINE)에 맞춰 저장',
   '등록: 다 마신 와인(0병)은 "이미 있는 항목"으로 묻지 않고 새 항목으로 등록',
@@ -2548,7 +2558,8 @@ $('#sheet').addEventListener('click',async e=>{
   else if(a==='edit')openForm(id);
   else if(a==='ask'){if($('#wine-form'))sheetStack.pop();openAsk(id)} /* 수정 화면에서 열었으면 뒤로가기가 옛 값이 담긴 수정 화면이 아니라 상세로 가게 한다 */
   else if(a==='ask-cancel'||a==='askall-cancel'){const m=chatOf(chatScope).msgs[+b.dataset.i];if(m&&m.state==='pending'){m.state='cancelled';chatRender()}}
-  else if(a==='chat-new'){chats[chatScope]={msgs:[],files:[],busy:''};chatRender()}
+  else if(a==='chat-stop')aiStop();
+  else if(a==='chat-new'){aiStop();chats[chatScope]={msgs:[],files:[],busy:''};chatRender()}
   else if(a==='chat-eg'){const t=$('#'+chatP(chatScope)+'-text');if(t){t.value=b.textContent;t.focus()}}
   else if(a==='askall-file')$('#askall-file').click();
   else if(a==='askall-img')$('#askall-img').click();

@@ -341,5 +341,20 @@ with sync_playwright() as p:
     pg.screenshot(path='/tmp/snap.png',full_page=True)
     ex=pg.evaluate("(()=>{let t='';const o=window.download;window.download=(n,x)=>{t=x};document.querySelector('#set-btn')&&0;return JSON.stringify({snaps})})()")
     ok('AD12 기록이 백업 대상에 포함됨',d20 not in ex and pg.evaluate("window.__d(40)") in ex and not errs,errs);ctx.close()
+    # AE 마신 기록의 금액: 구매가가 없으면 시세
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(id='a',price=None,priceOrig=None,marketKRW=80000,qty=3),mw(id='c',name='NoBoth',price=None,priceOrig=None,marketKRW=0)],drinks=[{'id':'old','wineId':'a','date':'2026-12-01','title':'옛 기록','createdAt':1}]),{});pg.goto(URL+'#history');pg.wait_for_timeout(600)
+    t=pg.inner_text('#hist');ok('AE1 금액 없이 남긴 예전 기록도 시세로 보이고 합계에 포함(시세라고 표시)','구매가 없음 · 시세 80,000원' in t and '80,000원 (1병은 시세)' in t,t[:200])
+    pg.evaluate("openDrink('a')");pg.wait_for_selector('#drink-form')
+    ok('AE2 구매가가 없는 와인을 마시면 금액 칸에 시세가 들어가고 안내가 보임',pg.input_value('#d-price')=='80,000' and '시세를 넣었습니다' in pg.inner_text('#d-est'))
+    pg.click('#save-drink');pg.wait_for_timeout(500)
+    d=D(pg);nd=[x for x in d['drinks'] if x['id']!='old'][0]
+    ok('AE3 그대로 저장하면 시세로 기록되고, 와인의 구매가는 채우지 않음',nd['price']==80000 and nd.get('priceEst')==True and d['wines'][0].get('price') is None and d['wines'][0]['qty']==2,(nd,d['wines'][0].get('price')))
+    pg.evaluate("openDrink('a')");pg.wait_for_selector('#drink-form');pg.fill('#d-price','70000');pg.click('#save-drink');pg.wait_for_timeout(500)
+    d=D(pg);nd=sorted([x for x in d['drinks'] if x['id']!='old'],key=lambda x:x['createdAt'])[-1]
+    ok('AE4 실제 구매가로 고쳐 저장하면 구매가로 기록되고 와인의 구매가도 채움',nd['price']==70000 and not nd.get('priceEst') and d['wines'][0].get('price')==70000,(nd,d['wines'][0].get('price')))
+    pg.evaluate("openDrink('c')");pg.wait_for_selector('#drink-form');ok('AE5 구매가도 시세도 없으면 비워 둠',pg.input_value('#d-price')=='' and pg.locator('#d-est').count()==0)
+    pg.evaluate("closeSheet()");pg.wait_for_timeout(200);pg.click('#ai-btn');pg.wait_for_selector('#askall-text');setr(pg,{'updates':[],'reply':'ok'});pg.fill('#askall-text','마신 것들 금액은?');pg.evaluate("chatSend('all')");pg.wait_for_timeout(500)
+    pr=pg.evaluate("window.__prompts[window.__prompts.length-1]").replace('\\"','"')
+    ok('AE6 AI에게도 시세로 적은 금액임을 알려 줌','"priceIsMarket":true' in pr and '시세라고 밝힌다' in pr and not errs,errs);ctx.close()
     b.close()
 srv.terminate();print('TOTAL',sum(res),'/',len(res))

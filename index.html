@@ -431,6 +431,9 @@ a.tile{text-decoration:none;color:inherit;cursor:pointer}
 .in-hint[hidden]{display:none}
 .in-hint .btn{align-self:flex-start}
 #bk-status.bad{color:var(--bad)}
+.stepper{display:flex;gap:6px;align-items:stretch}
+.stepper input{flex:1;min-width:0;text-align:center;font-variant-numeric:tabular-nums}
+.stepper .btn{flex:0 0 46px;min-width:46px;padding:0;font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;touch-action:manipulation}
 .cmp{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 .cmp th,.cmp td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}
 .cmp th:first-child{text-align:left;font-weight:500;color:var(--muted)}
@@ -1473,7 +1476,7 @@ function openForm(id,mode){
         <select id="f-grape-pick" aria-label="목록에서 품종 추가"><option value="">＋ 목록에서 품종 추가</option>${ranked(GRAPES,grapesOf).map(g=>`<option>${esc(g)}</option>`).join('')}</select></div>
       ${fld('f-class','등급',w.classification,'list="dl-class"')}
       ${fld('f-size','용량 (ml)',w.size,'inputmode="numeric"')}
-      ${fld('f-qty','수량 (병)',w.qty,'inputmode="numeric"')}
+      <div class="field"><label for="f-qty">수량 (병)</label><div class="stepper" data-min="${wines.some(x=>x.id===w.id)?0:1}"><button type="button" class="btn" data-step="-1" aria-label="수량 1병 줄이기">−</button><input id="f-qty" value="${esc(w.qty??'')}" inputmode="numeric"><button type="button" class="btn" data-step="1" aria-label="수량 1병 늘리기">+</button></div></div>
       ${fld('f-pdate','구매일',w.purchaseDate,'type="date"')}
       <div class="field"><label for="f-cur">구매 통화</label><select id="f-cur">${ranked(CURS,curOf).map(c=>`<option${cur===c?' selected':''}>${c}</option>`).join('')}</select></div>
       ${fld('f-price','병당 구매가',commaNum(w.priceOrig??w.price),'inputmode="decimal"')}
@@ -2232,7 +2235,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:98,date:'2026-12-25',notes:[
+const BUILD={n:99,date:'2026-12-25',notes:[
+  '수량 칸에 − / + 버튼 추가(등록·수정·입고등록·직구 내역 수정)',
   '직구등록: 주문일을 못 읽으면 등록일로 채움, 구매처는 이미 쓰는 이름(예: XWINE)에 맞춰 저장',
   '등록: 다 마신 와인(0병)은 "이미 있는 항목"으로 묻지 않고 새 항목으로 등록',
   '설정: GitHub 비공개 저장소로 자동 백업, GitHub에서 불러오기',
@@ -2639,6 +2643,9 @@ $('#sheet').addEventListener('change',async e=>{if(e.target.id==='drink-new-file
   if(e.target.id==='arr-file'){const f=e.target.files&&e.target.files[0];e.target.value='';arriveScan(f);return}
   if(/^(ask|askall)-(img|file)$/.test(e.target.id)){const fs=[...(e.target.files||[])];e.target.value='';await chatAttach(chatScope,fs);return}
   if(e.target.id==='d-cam'||e.target.id==='d-file'){const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;try{const t=await makeThumb(f);pendingDrinkThumb=t;const im=$('#d-thumb');if(im){im.src=t;im.hidden=false;$('#d-photo-note').textContent='저장을 누르면 사진이 함께 기록됩니다.'}}catch(_){if($('#d-photo-note'))$('#d-photo-note').textContent='사진을 읽을 수 없습니다. 다른 사진으로 시도해 주세요.'}return}if(e.target.id==='direct-file'||e.target.id==='direct-img'||e.target.id==='direct-cam'){const fs=[...(e.target.files||[])],auto=e.target.id!=='direct-file';e.target.value='';const st0=$('#direct-status');if(st0&&fs.length)st0.textContent='올린 파일을 준비하는 중입니다…';const over=inFiles.length+fs.length>10;attachFiles(inFiles,fs,'#direct-status',10).then(()=>{filesUI(inFiles,'#direct-files','direct-unfile');const st=$('#direct-status');if(st&&st.textContent==='올린 파일을 준비하는 중입니다…')st.textContent=`${inFiles.length}개를 올렸습니다. AI로 읽기를 누르면 한꺼번에 읽습니다.`;else if(st&&over)st.textContent='10개까지만 올릴 수 있어 앞의 10개만 담았습니다.';if(auto&&fs.length&&inFiles.length&&$('#direct-read'))directRead()});return} /* 사진을 고르면 버튼을 더 누르지 않아도 곧바로 AI가 읽는다 */if(e.target.id==='askall-file'||e.target.id==='askall-img'){const fs=[...(e.target.files||[])];e.target.value='';askAttach(fs);return}if(e.target.id==='f-cam'||e.target.id==='f-file'){const fs=[...(e.target.files||[])];e.target.value='';onPhotos(fs)}});
+/* 수량 − / + 버튼: 등록·수정·입고등록·직구 내역 수정 등 수량을 적는 모든 화면이 이 칸을 쓴다 */
+$('#sheet').addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(!b)return;const box=b.closest('.stepper'),inp=box.querySelector('input'),min=+box.dataset.min||0;
+  const cur=parseInt(String(inp.value).replace(/[^0-9]/g,''),10);inp.value=Math.max(min,(isNaN(cur)?0:cur)+(+b.dataset.step));inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}))});
 $('#sheet').addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='wine-form'){e.target.dataset.next=e.submitter&&e.submitter.id==='save-next'?'cam':'';saveWine(e.target)}else if(e.target.id==='ask-form')chatSend(e.target.dataset.id);else if(e.target.id==='askall-form')chatSend('all');else if(e.target.id==='drink-form')saveDrink(e.target);else if(e.target.id==='move-form')saveMove(e.target)});
 render();
 imgInit();

@@ -2327,15 +2327,27 @@ function openMove(id){
   sheet('위치 옮기기',`<p style="margin:0">${w.vintage?esc(w.vintage)+' ':''}${esc(title(w))}</p>
     <form id="move-form" class="grid" data-id="${esc(id)}">
       <div class="field"><label for="m-location">보관 위치</label><select id="m-location"><option value="">미지정</option>${locList().map(l=>`<option${w.location===l?' selected':''}>${esc(l)}</option>`).join('')}<option value="__new">새 위치 추가…</option></select></div>
+      ${(w.qty||0)>1?`<div class="field"><label for="m-qty">옮길 수량 (보유 ${w.qty}병)</label><div class="stepper" data-min="1" data-max="${w.qty}"><button type="button" class="btn" data-step="-1" aria-label="옮길 수량 1병 줄이기">−</button><input id="m-qty" value="${w.qty}" inputmode="numeric"><button type="button" class="btn" data-step="1" aria-label="옮길 수량 1병 늘리기">+</button></div></div>`:''}
       <div class="field full" id="m-newloc-wrap" hidden><label for="m-newloc">새 보관 위치 이름</label><input id="m-newloc" autocomplete="off"></div>
+      ${(w.qty||0)>1?'<p class="hint full" style="margin:0">일부만 옮기면 옮긴 병은 같은 정보(구매가·구매일·사진·해설)를 가진 별도 항목으로 나뉩니다. 셀러 목록에서는 같은 와인으로 묶여 보입니다.</p>':''}
       <div class="field full"><button type="submit" class="btn primary" id="save-move">옮기기</button></div>
     </form>`);
 }
 async function saveMove(form){
   const w=wines.find(x=>x.id===form.dataset.id);if(!w)return closeSheet();
   const loc=$('#m-location').value==='__new'?$('#m-newloc').value.trim():$('#m-location').value;
-  await put('wines',w.id,{...w,location:loc});
-  closeSheet();toast(loc?`${loc}(으)로 옮겼습니다.`:'보관 위치를 비웠습니다.');
+  const have=w.qty||0,n=$('#m-qty')?Math.max(1,Math.min(have,Math.round(num($('#m-qty').value)||have))):have;
+  if(n>=have){await put('wines',w.id,{...w,location:loc});closeSheet();toast(loc?`${loc}(으)로 옮겼습니다.`:'보관 위치를 비웠습니다.');return}
+  if((w.location||'')===loc){toast('지금 있는 위치와 같습니다. 다른 위치를 골라 주세요.');return}
+  /* 일부만 옮기기: 옮기는 병을 같은 정보의 별도 항목으로 나눈다. 그 위치에 예전에 나뉜 같은 구매분이 있으면 거기에 더한다 */
+  const same=x=>x.id!==w.id&&(x.qty||0)>0&&sameKey(x)===sameKey(w)&&(x.location||'')===loc&&(x.price??null)===(w.price??null)&&(x.purchaseDate||'')===(w.purchaseDate||'')&&(x.store||'')===(w.store||'');
+  const tgt=wines.find(same),mv={d:today(),from:w.location||'',to:loc};
+  if(tgt)tgt.qty=(tgt.qty||0)+n,tgt.updatedAt=Date.now();
+  else{const nid=newId(),copy={...JSON.parse(JSON.stringify(w)),id:nid,qty:n,location:loc,aiPending:false,updatedAt:Date.now()};
+    if(w.location)copy.moves=[...(Array.isArray(w.moves)?w.moves:[]),mv].slice(-30);
+    photoKeys(w.id).forEach((k,i)=>{if(thumbs[k])imgPut(photoKeys(nid)[i],thumbs[k])});wines.push(copy)}
+  await put('wines',w.id,{...w,qty:have-n});
+  closeSheet();toast(`${have}병 중 ${n}병을 ${loc||'위치 미지정'}(으)로 옮겼습니다.`);
 }
 function csv(){
   const cols=[['producer','생산자'],['name','와인명'],['vintage','빈티지'],['style','스타일'],['country','국가'],['region','지역'],['appellation','마을/밭'],['classification','등급'],['grape','품종'],['size','용량'],['qty','수량'],['price','구매가(원)'],['currency','구매통화'],['priceOrig','구매가(원통화)'],['fxRate','환율'],['fxDate','환율기준일'],['purchaseDate','구매일'],['store','구매처'],['location','보관위치'],['drinkFrom','적기시작'],['drinkTo','적기끝'],['marketKRW','추정시세'],['memo','메모']];
@@ -2346,7 +2358,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:106,date:'2026-12-26',notes:[
+const BUILD={n:107,date:'2026-12-26',notes:[
+  '위치 옮기기: 여러 병 중 일부만 옮기기(옮긴 병은 같은 정보의 별도 항목으로 나뉨)',
   '스파클링·샴페인·로제 샴페인은 빈티지를 못 찾으면 NV로 채움(라벨 인식, 직구등록, AI 추가)',
   '통계: 월별 구매에 아직 도착하지 않은 입고예정(직구)도 포함',
   '마신 기록: 구매가가 없으면 그 와인의 시세로 금액을 기록·합산(시세로 적은 병은 따로 표시)',
@@ -2765,7 +2778,7 @@ $('#sheet').addEventListener('change',async e=>{if(e.target.id==='drink-new-file
   if(e.target.id==='d-cam'||e.target.id==='d-file'){const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;try{const t=await makeThumb(f);pendingDrinkThumb=t;const im=$('#d-thumb');if(im){im.src=t;im.hidden=false;$('#d-photo-note').textContent='저장을 누르면 사진이 함께 기록됩니다.'}}catch(_){if($('#d-photo-note'))$('#d-photo-note').textContent='사진을 읽을 수 없습니다. 다른 사진으로 시도해 주세요.'}return}if(e.target.id==='direct-file'||e.target.id==='direct-img'||e.target.id==='direct-cam'){const fs=[...(e.target.files||[])],auto=e.target.id!=='direct-file';e.target.value='';const st0=$('#direct-status');if(st0&&fs.length)st0.textContent='올린 파일을 준비하는 중입니다…';const over=inFiles.length+fs.length>10;attachFiles(inFiles,fs,'#direct-status',10).then(()=>{filesUI(inFiles,'#direct-files','direct-unfile');const st=$('#direct-status');if(st&&st.textContent==='올린 파일을 준비하는 중입니다…')st.textContent=`${inFiles.length}개를 올렸습니다. AI로 읽기를 누르면 한꺼번에 읽습니다.`;else if(st&&over)st.textContent='10개까지만 올릴 수 있어 앞의 10개만 담았습니다.';if(auto&&fs.length&&inFiles.length&&$('#direct-read'))directRead()});return} /* 사진을 고르면 버튼을 더 누르지 않아도 곧바로 AI가 읽는다 */if(e.target.id==='askall-file'||e.target.id==='askall-img'){const fs=[...(e.target.files||[])];e.target.value='';askAttach(fs);return}if(e.target.id==='f-cam'||e.target.id==='f-file'){const fs=[...(e.target.files||[])];e.target.value='';onPhotos(fs)}});
 /* 수량 − / + 버튼: 등록·수정·입고등록·직구 내역 수정 등 수량을 적는 모든 화면이 이 칸을 쓴다 */
 $('#sheet').addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(!b)return;const box=b.closest('.stepper'),inp=box.querySelector('input'),min=+box.dataset.min||0;
-  const cur=parseInt(String(inp.value).replace(/[^0-9]/g,''),10);inp.value=Math.max(min,(isNaN(cur)?0:cur)+(+b.dataset.step));inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}))});
+  const cur=parseInt(String(inp.value).replace(/[^0-9]/g,''),10);inp.value=Math.min(+box.dataset.max||1e9,Math.max(min,(isNaN(cur)?0:cur)+(+b.dataset.step)));inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}))});
 $('#sheet').addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='wine-form'){e.target.dataset.next=e.submitter&&e.submitter.id==='save-next'?'cam':'';saveWine(e.target)}else if(e.target.id==='ask-form')chatSend(e.target.dataset.id);else if(e.target.id==='askall-form')chatSend('all');else if(e.target.id==='drink-form')saveDrink(e.target);else if(e.target.id==='move-form')saveMove(e.target)});
 render();
 imgInit();

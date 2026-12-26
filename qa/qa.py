@@ -379,5 +379,21 @@ with sync_playwright() as p:
     ok('AG4 스파클링이 아니면 빈티지를 비워 둠',pg.input_value('#f-vintage')=='');ctx.close()
     ctx,pg,errs=ctxnew(b,empty,{'items':[item(producer='Krug',name='Grande Cuvée',vintage=None,style='스파클링',purchaseDate='2026-12-20',store='XWINE'),item(vintage=None,purchaseDate='2026-12-20',store='XWINE'),item(producer='Billecart-Salmon',name='Rosé',vintage='',style='로제 샴페인',purchaseDate='2026-12-20',store='XWINE')],'reply':'읽음'});read(pg)
     ok('AG5 직구등록: 스파클링·로제 샴페인만 NV로 채움',pg.evaluate("inDraft.map(x=>x.vintage==null?'':String(x.vintage))")==['NV','','NV'] and not errs,pg.evaluate("inDraft.map(x=>x.vintage)"));ctx.close()
+    # AH 위치 옮기기: 일부만 옮기기
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(qty=3,location='삼각창고',marketKRW=90000),mw(id='s',name='Single',qty=1,location='삼각창고'),mw(id='o',name='Other',qty=1,location='거실 창고')],drinks=[{'id':'d1','wineId':'a','date':'2026-12-01','title':'x','createdAt':1}]),{});pg.goto(URL);pg.wait_for_timeout(500)
+    pg.evaluate("(()=>{thumbs['a']='data:image/svg+xml,AAA';thumbs['a~2']='data:image/svg+xml,BBB'})()")
+    pg.evaluate("openMove('s')");pg.wait_for_selector('#move-form');ok('AH1 1병짜리는 수량 칸 없이 그대로 옮김',pg.locator('#m-qty').count()==0)
+    pg.evaluate("closeSheet()");pg.wait_for_timeout(200);pg.evaluate("openMove('a')");pg.wait_for_selector('#m-qty')
+    ok('AH2 여러 병이면 옮길 수량 칸(기본은 전부)',pg.input_value('#m-qty')=='3')
+    pg.click('#move-form .stepper [data-step="1"]');ok('AH3 보유 수량보다 많이는 못 올림',pg.input_value('#m-qty')=='3')
+    pg.click('#move-form .stepper [data-step="-1"]');pg.click('#move-form .stepper [data-step="-1"]');pg.select_option('#m-location','거실 창고');pg.click('#save-move');pg.wait_for_timeout(500)
+    w=W(pg);a0=[x for x in w if x['id']=='a'][0];nw=[x for x in w if x['name']=='Pavillon Rouge' and x['id']!='a']
+    ok('AH4 3병 중 1병만 옮기면 원래 항목은 2병, 옮긴 1병은 새 항목',a0['qty']==2 and a0['location']=='삼각창고' and len(nw)==1 and nw[0]['qty']==1 and nw[0]['location']=='거실 창고',[(x['id'],x['qty'],x.get('location')) for x in w])
+    ok('AH5 새 항목이 구매가·구매일·구매처·시세·해설·사진을 그대로 가짐',nw[0]['price']==300000 and nw[0]['purchaseDate']=='2026-10-01' and nw[0]['store']=='Winezip' and nw[0]['marketKRW']==90000 and nw[0]['about']=='기존 해설' and pg.evaluate("id=>[thumbs[id],thumbs[id+'~2']]",nw[0]['id'])==['data:image/svg+xml,AAA','data:image/svg+xml,BBB'] and nw[0]['moves'][-1]['from']=='삼각창고')
+    pg.evaluate("openMove('a')");pg.wait_for_selector('#m-qty');pg.click('#move-form .stepper [data-step="-1"]');pg.select_option('#m-location','거실 창고');pg.click('#save-move');pg.wait_for_timeout(500)
+    w=W(pg);nw=[x for x in w if x['name']=='Pavillon Rouge' and x['id']!='a']
+    ok('AH6 같은 위치로 또 옮기면 항목을 늘리지 않고 그 항목에 더함',len(nw)==1 and nw[0]['qty']==2 and [x for x in w if x['id']=='a'][0]['qty']==1 and len(w)==4,[(x['id'],x['qty']) for x in w])
+    ok('AH7 전체 병 수와 마신 기록은 그대로',sum(x['qty'] for x in w)==5 and D(pg)['drinks'][0]['wineId']=='a')
+    pg.goto(URL+'#cellar');pg.wait_for_timeout(500);ok('AH8 셀러 목록에서는 같은 와인 한 줄로 묶임',pg.locator('#list [data-group]').count()==1 and pg.locator('#list .wine').count()==3 and not errs,(pg.locator('#list .wine').count(),errs));ctx.close()
     b.close()
 srv.terminate();print('TOTAL',sum(res),'/',len(res))

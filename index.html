@@ -442,6 +442,9 @@ a.tile{text-decoration:none;color:inherit;cursor:pointer}
 .trk{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:8px}
 .trk-row{margin:0;font-size:14px;line-height:1.5}
 .trk-row s{color:var(--muted)}
+.m-from{min-height:44px;display:flex;align-items:center;padding:0 12px;border:1px dashed var(--line);border-radius:3px;color:var(--muted);font-size:15px}
+.m-ask{border:1px solid var(--gold);background:var(--surface);border-radius:4px;padding:12px}
+.m-ask p{margin:0 0 10px;font-size:15px;font-weight:600;line-height:1.45}
 .stepper{display:flex;gap:6px;align-items:stretch}
 .stepper input{flex:1;min-width:0;text-align:center;font-variant-numeric:tabular-nums}
 .stepper .btn{flex:0 0 46px;min-width:46px;padding:0;font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;touch-action:manipulation}
@@ -2329,19 +2332,24 @@ function openMove(id){
   const w=wines.find(x=>x.id===id);if(!w)return closeSheet();
   sheet('위치 옮기기',`<p style="margin:0">${w.vintage?esc(w.vintage)+' ':''}${esc(title(w))}</p>
     <form id="move-form" class="grid" data-id="${esc(id)}">
-      <div class="field"><label for="m-location">보관 위치</label><select id="m-location"><option value="">미지정</option>${locList().map(l=>`<option${w.location===l?' selected':''}>${esc(l)}</option>`).join('')}<option value="__new">새 위치 추가…</option></select></div>
+      <div class="field"><label>지금 위치</label><div class="m-from" id="m-from">${esc(w.location||'미지정')}</div></div>
+      <div class="field"><label for="m-location">옮길 위치</label><select id="m-location"><option value="__none" disabled selected>고르세요</option>${w.location?'<option value="">미지정</option>':''}${locList().filter(l=>l!==w.location).map(l=>`<option>${esc(l)}</option>`).join('')}<option value="__new">새 위치 추가…</option></select></div>
       ${(w.qty||0)>1?`<div class="field"><label for="m-qty">옮길 수량 (보유 ${w.qty}병)</label><div class="stepper" data-min="1" data-max="${w.qty}"><button type="button" class="btn" data-step="-1" aria-label="옮길 수량 1병 줄이기">−</button><input id="m-qty" value="${w.qty}" inputmode="numeric"><button type="button" class="btn" data-step="1" aria-label="옮길 수량 1병 늘리기">+</button></div></div>`:''}
       <div class="field full" id="m-newloc-wrap" hidden><label for="m-newloc">새 보관 위치 이름</label><input id="m-newloc" autocomplete="off"></div>
-      ${(w.qty||0)>1?'<p class="hint full" style="margin:0">일부만 옮기면 옮긴 병은 같은 정보(구매가·구매일·사진·해설)를 가진 별도 항목으로 나뉩니다. 셀러 목록에서는 같은 와인으로 묶여 보입니다.</p>':''}
-      <div class="field full"><button type="submit" class="btn primary" id="save-move">옮기기</button></div>
+      ${(w.qty||0)>1?'<p class="hint" style="margin:0;grid-column:1/-1">일부만 옮기면 옮긴 병은 같은 정보(구매가·구매일·사진·해설)를 가진 별도 항목으로 나뉩니다. 셀러 목록에서는 같은 와인으로 묶여 보입니다.</p>':''}
+      <div class="field full" id="m-go"><button type="submit" class="btn primary" id="save-move">옮기기</button></div>
+      <div class="field full m-ask" id="m-ask" hidden><p id="m-ask-text" role="alert"></p><div class="acts"><button type="button" class="btn primary" data-act="move-yes">네, 옮깁니다</button><button type="button" class="btn" data-act="move-no">아니요</button></div></div>
     </form>`);
 }
-async function saveMove(form){
+async function saveMove(form,yes){
   const w=wines.find(x=>x.id===form.dataset.id);if(!w)return closeSheet();
-  const loc=$('#m-location').value==='__new'?$('#m-newloc').value.trim():$('#m-location').value;
+  const isNew=$('#m-location').value==='__new',loc=isNew?$('#m-newloc').value.trim():$('#m-location').value;
   const have=w.qty||0,n=$('#m-qty')?Math.max(1,Math.min(have,Math.round(num($('#m-qty').value)||have))):have;
+  if(isNew&&!loc){toast('새 보관 위치의 이름을 적어 주세요.');return}
+  if(loc==='__none'||(w.location||'')===loc){toast('옮길 위치를 골라 주세요.');return}
+  /* 옮기기 전에 어디에서 어디로 몇 병을 옮기는지 한 번 확인받는다 */
+  if(!yes){$('#m-ask-text').textContent=`${w.location||'미지정'}에서 ${loc||'미지정'}(으)로 ${have>1?(n<have?`${have}병 중 ${n}병을`:`${have}병 모두`):'이 와인을'} 옮기시겠습니까?`;$('#m-ask').hidden=false;$('#m-go').hidden=true;$('#m-ask').scrollIntoView({block:'nearest'});return}
   if(n>=have){await put('wines',w.id,{...w,location:loc});closeSheet();toast(loc?`${loc}(으)로 옮겼습니다.`:'보관 위치를 비웠습니다.');return}
-  if((w.location||'')===loc){toast('지금 있는 위치와 같습니다. 다른 위치를 골라 주세요.');return}
   /* 일부만 옮기기: 옮기는 병을 같은 정보의 별도 항목으로 나눈다. 그 위치에 예전에 나뉜 같은 구매분이 있으면 거기에 더한다 */
   const same=x=>x.id!==w.id&&(x.qty||0)>0&&sameKey(x)===sameKey(w)&&(x.location||'')===loc&&(x.price??null)===(w.price??null)&&(x.purchaseDate||'')===(w.purchaseDate||'')&&(x.store||'')===(w.store||'');
   const tgt=wines.find(same),mv={d:today(),from:w.location||'',to:loc};
@@ -2361,7 +2369,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:108,date:'2026-12-26',notes:[
+const BUILD={n:109,date:'2026-12-26',notes:[
+  '위치 옮기기: 지금 위치와 옮길 위치를 나란히 표시, 옮기기 전에 확인',
   '와인 고르기(마시기·위치 옮기기): 검색 칸을 화면 위에 고정하고 결과를 바로 아래에 표시(키보드에 가려지지 않게)',
   '위치 옮기기: 여러 병 중 일부만 옮기기(옮긴 병은 같은 정보의 별도 항목으로 나뉨)',
   '스파클링·샴페인·로제 샴페인은 빈티지를 못 찾으면 NV로 채움(라벨 인식, 직구등록, AI 추가)',
@@ -2631,7 +2640,7 @@ $('#sheet').addEventListener('change',async e=>{
     }catch(_){toast('백업 파일을 읽을 수 없습니다.')}
     return;
   }
-  if(e.target.id==='m-location'){const w=$('#m-newloc-wrap');w.hidden=e.target.value!=='__new';if(!w.hidden)$('#m-newloc').focus();return}
+  if(e.target.id==='m-location'){const w=$('#m-newloc-wrap');w.hidden=e.target.value!=='__new';if(!w.hidden)$('#m-newloc').focus();if($('#m-ask')){$('#m-ask').hidden=true;$('#m-go').hidden=false}return}
   if(e.target.id==='f-cur'){const fx=$('#f-fx');fx.value='';fx.dataset.src='';fx.dataset.date='';fxUI();loadRate();return}
   if(e.target.id==='f-grape-pick'){const g=e.target.value;if(g){const el=$('#f-grape');const have=el.value.split(',').map(x=>x.trim()).filter(Boolean);if(!have.includes(g))have.push(g);el.value=have.join(', ')}e.target.value='';return}
   if(e.target.name==='f-now'){$('#save-wine').textContent=e.target.value?'등록하고 시음 기록 쓰기':'Cellars에 등록';return}
@@ -2765,6 +2774,8 @@ $('#sheet').addEventListener('click',async e=>{
   else if(a==='save-cfg'){setCfg({key:$('#c-key').value.trim(),model:$('#c-model').value.trim()||DEF.model,web:$('#c-web').checked,mig:'opus-5-5'});closeSheet();render();toast('설정을 저장했습니다.');aiBlocked=false;sweepAi()}
   else if(a==='export'){download('wine-cellar-'+today()+'.json',JSON.stringify({app:'wine-cellar',version:1,exportedAt:new Date().toISOString(),wines,drinks,incoming,snaps,photos:thumbs}),'application/json');toast('백업 파일을 저장했습니다.')}
   else if(a==='import-pick')$('#c-import').click();
+  else if(a==='move-yes'){const f=$('#move-form');if(f)saveMove(f,true)}
+  else if(a==='move-no'){$('#m-ask').hidden=true;$('#m-go').hidden=false}
   else if(a==='bk-save'){const repo=$('#bk-repo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/+$/,''),token=$('#bk-token').value.trim();
     if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){toast('저장소를 "계정/저장소 이름" 형식으로 적어 주세요.');return}
     if(!token){toast('접근 키를 넣어 주세요.');return}

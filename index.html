@@ -1282,6 +1282,7 @@ async function directRead(){
     if(p>0){w.priceOrig=p;w.currency=cur}
     if(/^\d{4}-\d{2}-\d{2}$/.test(String(it.eta||'')))w.eta=it.eta;
     if(!/^\d{4}-\d{2}-\d{2}$/.test(String(w.purchaseDate||''))){w.purchaseDate=today();noDate++} /* 주문일을 못 읽으면 등록하는 날로 */
+    if((w.vintage==null||w.vintage==='')&&isSpark(w.style))w.vintage='NV';
     if(w.store){w.store=storeFit(w.store);if(known0.size&&!known0.has(nkey(w.store)))newStores.add(w.store)}
     items.push(w);
   }
@@ -1634,11 +1635,14 @@ function incomingHint(r){
   box.innerHTML=`<span><b>입고예정에 같은 와인이 있습니다.</b> ${esc(inName(x))}${x.store?' · '+esc(x.store):''}${x.price?' · 병당 '+esc(priceText(x)):''}</span><button type="button" class="btn small primary" data-act="to-arrive" data-id="${esc(x.id)}">입고예정 항목으로 등록</button>`;
   box.hidden=false;
 }
+/* 스파클링·샴페인·로제 샴페인은 빈티지를 못 찾았으면 논빈티지(NV)로 둔다 */
+const isSpark=st=>st==='스파클링'||st==='로제 샴페인';
 function applyScan(r){
   try{incomingHint(r)}catch(_){}
   const set=(id,v)=>{const el=$('#'+id);if(!el||v===null||v===undefined||v==='')return;const untouched=el.dataset.ai!==undefined?el.value===el.dataset.ai:(el.value===''||id==='f-style'||id==='f-size');if(untouched){el.value=v;el.dataset.ai=el.value}};
   set('f-producer',r.producer);set('f-name',r.name);set('f-vintage',r.vintage);
   if(STYLES.some(x=>x[0]===r.style))set('f-style',r.style);
+  if((r.vintage==null||r.vintage==='')&&$('#f-style')&&isSpark($('#f-style').value))set('f-vintage','NV');
   set('f-country',r.country);set('f-region',regionEn(r.region));set('f-appellation',r.appellation);set('f-class',r.classification);set('f-grape',normGrapes(r.grape));set('f-size',r.size);
 }
 /* ---------- 일괄추가: 여러 병을 연달아 촬영해 초안을 쌓아 두고, 촬영을 마친 뒤 첫 장부터 차례로 확인·등록하거나 삭제한다 ---------- */
@@ -2212,7 +2216,7 @@ function askAllApply(i){
   adds.forEach((a,i)=>{
     const back=wines.findIndex(x=>!((x.qty||0)>0)&&sameKey(x)===sameKey({size:750,...a})); /* 다 마셔서 숨겨 둔 같은 와인이 있으면 그 기록(사진·해설)을 되살려 수량을 넣는다 */
     if(back>=0){const upd={...wines[back],...a,qty:a.qty||1,updatedAt:Date.now(),regs:[...regsOf(wines[back]),{d:today(),q:a.qty||1}]};if(a.price!=null){upd.priceOrig=a.price;upd.currency='KRW'}wines[back]=upd;return}
-    const w={qty:1,size:750,style:styleRank()[0],...a,id:newId()+i,createdAt:Date.now()+i,aiPending:true,aiTries:0,aiErr:''};if(w.price!=null){w.priceOrig=w.price;w.currency='KRW'}if(w.marketKRW!=null)mktManual(w);wines.push(w)});
+    const w={qty:1,size:750,style:styleRank()[0],...a,id:newId()+i,createdAt:Date.now()+i,aiPending:true,aiTries:0,aiErr:''};if(w.price!=null){w.priceOrig=w.price;w.currency='KRW'}if(w.marketKRW!=null)mktManual(w);if((w.vintage==null||w.vintage==='')&&isSpark(w.style))w.vintage='NV';wines.push(w)});
   if(!persist())return;
   m.state='applied';m.note=[inGone.length?`입고예정 ${inGone.length}건을 삭제했습니다.`:'',inN?`입고예정 ${inN}건을 변경했습니다.`:'',gone.length?`와인 ${gone.length}종을 삭제했습니다.`:'',n?`와인 ${n}종을 변경했습니다.`:'',adds.length?`${adds.length}종을 새로 등록했습니다.`:'',refresh.length?`${refresh.length}종의 해설·시세를 다시 받습니다.`:''].filter(Boolean).join(' ')||'바뀐 내용이 없습니다.';
   render();chatRender();toast(m.note);
@@ -2342,7 +2346,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:105,date:'2026-12-25',notes:[
+const BUILD={n:106,date:'2026-12-26',notes:[
+  '스파클링·샴페인·로제 샴페인은 빈티지를 못 찾으면 NV로 채움(라벨 인식, 직구등록, AI 추가)',
   '통계: 월별 구매에 아직 도착하지 않은 입고예정(직구)도 포함',
   '마신 기록: 구매가가 없으면 그 와인의 시세로 금액을 기록·합산(시세로 적은 병은 따로 표시)',
   '기록: 셀러 시세 총액을 날짜별(밤 11시 30분 기준)로 기록, 일별 그래프·특정 날짜 조회·월별 평균',

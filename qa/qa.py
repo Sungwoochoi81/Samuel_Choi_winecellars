@@ -1,15 +1,25 @@
-"""Ma Cave QA. 실행: python3 qa/qa.py (Playwright와 Chrome 필요). AI 응답은 모의 응답만 쓴다."""
+"""Ma Cave QA (Playwright와 Chrome 필요). AI 응답은 모의 응답만 쓴다.
+  python3 qa/qa.py              전체를 두 줄로 나눠 동시에 실행(올리기 전)
+  python3 qa/qa.py --only AH,AJ 고친 기능의 검사만 빠르게 실행(작업 중). 스모크(5)는 항상 함께 돈다
+  python3 qa/qa.py --list       검사 묶음 목록
+"""
 import json,subprocess,time,sys,os
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from playwright.sync_api import sync_playwright
-srv=subprocess.Popen(['python3','-m','http.server','8765'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(1)
-URL='http://localhost:8765/index.html'
+import argparse,re,tempfile
+ap=argparse.ArgumentParser();ap.add_argument('--only',default='');ap.add_argument('--jobs',type=int,default=2);ap.add_argument('--part',default='');ap.add_argument('--port',type=int,default=8765);ap.add_argument('--list',action='store_true')
+ARGS=ap.parse_args()
+URL='http://localhost:%d/index.html'%ARGS.port
+# 고정 대기(0.7초 이하)는 절반으로 줄인다. 화면 전환 애니메이션을 끄고 돌리므로 그만큼 기다릴 필요가 없다. 실제 경과 시간을 재는 긴 대기는 그대로 둔다.
+SCALE=float(os.environ.get('QA_WAIT','0.5'))
 res=[]
 def ok(n,c,d=''):
     res.append(bool(c));print(('PASS ' if c else 'FAIL ')+n,'' if c else d)
 PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 def ctxnew(b,data,reply,touch=False):
     ctx=b.new_context(viewport={'width':412,'height':900},service_workers='block',has_touch=touch);pg=ctx.new_page();errs=[]
+    _w=pg.wait_for_timeout;pg.wait_for_timeout=lambda ms:_w(ms if ms>700 else max(50,ms*SCALE))
+    pg.add_init_script("document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='*,*::before,*::after{animation-duration:0s!important;transition-duration:0s!important}';document.head.appendChild(s)})")
     pg.on('pageerror',lambda e:errs.append(str(e)))
     pg.add_init_script("localStorage.setItem('cellar.v1',%s);localStorage.setItem('cellar.cfg',JSON.stringify({key:'k',model:'claude-opus-5-5',web:false,mig:'opus-5-5'}));window.__reply=%s;window.__prompts=[];const _f=window.fetch;window.fetch=async(u,o)=>{if(String(u).includes('api.anthropic.com')){if(window.__hang)return new Promise((res,rej)=>{o.signal.addEventListener('abort',()=>rej(new DOMException('aborted','AbortError')))});const b=JSON.parse(o.body);window.__prompts.push(JSON.stringify(b.messages));return new Response(JSON.stringify({content:[{type:'text',text:JSON.stringify(window.__reply)}],stop_reason:'end_turn',usage:{}}),{status:200})}if(String(u).includes('open.er-api')||String(u).includes('frankfurter')||String(u).includes('exchangerate'))return new Response(JSON.stringify({rates:{KRW:1400},result:'success'}),{status:200});return _f(u,o)}"%(json.dumps(json.dumps(data)),json.dumps(reply)))
     return ctx,pg,errs
@@ -17,10 +27,27 @@ def read(pg):
     pg.goto(URL+'#incoming');pg.wait_for_timeout(500);pg.click('#direct-btn');pg.wait_for_timeout(300)
     pg.set_input_files('#direct-file-img' if pg.locator('#direct-file-img').count() else 'input[type=file][multiple]',{'name':'s.png','mimeType':'image/png','buffer':__import__('base64').b64decode(PNG)})
     pg.wait_for_selector('[data-act=draft-commit]',timeout=20000)
-with sync_playwright() as p:
-    b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
-    base={'wines':[{'id':'w1','producer':'A','name':'a','qty':1,'style':'레드','createdAt':1,'about':'x','store':'Winezip'}],'drinks':[],'incoming':[{'id':'i1','producer':'P','name':'n','qty':1,'store':'XWINE','purchaseDate':'2026-12-01','createdAt':1}]}
-    item=lambda **k:dict({'producer':'Castello dei Rampolla','name':'Sangiovese','vintage':2010,'style':'레드','country':'이탈리아','qty':1,'unitPrice':55,'currency':'EUR'},**k)
+# ── 여러 검사가 함께 쓰는 자료 ──
+base={'wines':[{'id':'w1','producer':'A','name':'a','qty':1,'style':'레드','createdAt':1,'about':'x','store':'Winezip'}],'drinks':[],'incoming':[{'id':'i1','producer':'P','name':'n','qty':1,'store':'XWINE','purchaseDate':'2026-12-01','createdAt':1}]}
+item=lambda **k:dict({'producer':'Castello dei Rampolla','name':'Sangiovese','vintage':2010,'style':'레드','country':'이탈리아','qty':1,'unitPrice':55,'currency':'EUR'},**k)
+W=lambda pg:pg.evaluate("JSON.parse(localStorage.getItem('cellar.v1')).wines")
+D=lambda pg:pg.evaluate("JSON.parse(localStorage.getItem('cellar.v1'))")
+def fillw(pg,v='2023',qty='1',price='300000',store='Winezip',prod='Château Margaux',name='Pavillon Rouge',now=False,save=True):
+    pg.click('#add-btn');pg.wait_for_selector('#wine-form');pg.fill('#f-producer',prod);pg.fill('#f-name',name);pg.fill('#f-vintage',v);pg.fill('#f-qty',qty);pg.select_option('#f-cur','KRW');pg.fill('#f-price',price);pg.fill('#f-store',store)
+    if now:pg.check('input[name=f-now][value="1"]')
+    if save:pg.click('#save-wine')
+empty={'wines':[],'drinks':[],'incoming':[]}
+mw=lambda **k:dict({'id':'a','producer':'Château Margaux','name':'Pavillon Rouge','vintage':2023,'qty':2,'size':750,'style':'레드','createdAt':1,'about':'기존 해설','price':300000,'priceOrig':300000,'currency':'KRW','store':'Winezip','location':'삼성셀러','purchaseDate':'2026-10-01'},**k)
+inc={'id':'i1','producer':'Cerbaiona','name':'Sangiovese','vintage':2019,'qty':2,'size':750,'style':'레드','store':'VITATRA.de','purchaseDate':'2026-12-12','priceOrig':56,'currency':'EUR','price':80315,'createdAt':1}
+ws=[mw(id='a',producer='Taittinger',name='Comtes de Champagne Blanc de Blancs',vintage=2011,qty=1,location='삼성셀러',country='프랑스',marketKRW=400000),mw(id='b',producer='Dom Ruinart',name='Blanc de Blancs',vintage=2010,qty=5,location='삼각창고',country='프랑스',marketKRW=350000),mw(id='c',producer='Cerbaiona',name='Brunello',vintage=2019,qty=2,location='',country='이탈리아',marketKRW=0)]
+GH="""window.__gh={priv:true,files:{},puts:[],fail:0,auth:[]};const _g=window.fetch;window.fetch=async(u,o)=>{u=String(u);if(!u.startsWith('https://api.github.com/'))return _g(u,o);o=o||{};const G=window.__gh;G.auth.push(o.headers.authorization);const J=(b,s)=>new Response(typeof b==='string'?b:JSON.stringify(b),{status:s||200});if(G.fail)return J({},G.fail);const m=u.match(/repos\\/([^/]+\\/[^/]+)(\\/contents\\/(.+))?$/);if(m[1]!=='me/bk')return J({},404);if(!m[2])return J({private:G.priv});const n=m[3];if((o.method||'GET')==='GET'){if(!(n in G.files))return J({},404);return o.headers.accept.includes('raw')?J(G.files[n]):J({sha:'s'+n})}const b=JSON.parse(o.body);if(n in G.files&&b.sha!=='s'+n)return J({},409);G.files[n]=new TextDecoder().decode(Uint8Array.from(atob(b.content),c=>c.charCodeAt(0)));G.puts.push(n);return J({},200)}"""
+IMG={'name':'s.png','mimeType':'image/png','buffer':__import__('base64').b64decode(PNG)}
+setr=lambda pg,r:pg.evaluate("r=>{window.__reply=r}",r)
+SW="([sel,x0,x1])=>{const el=document.querySelector(sel);const mk=(x)=>new Touch({identifier:1,target:el,clientX:x,clientY:400});el.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[mk(x0)],changedTouches:[mk(x0)]}));el.dispatchEvent(new TouchEvent('touchend',{bubbles:true,touches:[],changedTouches:[mk(x1)]}))}"
+
+# ── 검사 묶음: 묶음마다 새 화면에서 따로 돈다 ──
+TESTS=[]
+def t_1(b):
     # 1 날짜 없음 → 오늘, 표기만 다른 구매처 → 기존 이름
     ctx,pg,errs=ctxnew(b,base,{'items':[item(purchaseDate='',store='xwine')],'reply':'읽음'});read(pg)
     td=pg.evaluate("today()");d=pg.evaluate("inDraft[0]")
@@ -31,18 +58,30 @@ with sync_playwright() as p:
     ok('A4 AI에게 기존 구매처 목록(XWINE, Winezip)을 주고 같은 곳이면 그 표기를 쓰라고 지시','XWINE' in pr and 'Winezip' in pr and '목록에 있는 표기를 그대로' in pr)
     pg.click('[data-act=draft-commit]');pg.wait_for_timeout(400)
     inc=pg.evaluate("incoming");ok('A5 확정하면 입고예정에 등록일·XWINE으로 저장',len(inc)==2 and any(x.get('store')=='XWINE' and x.get('purchaseDate')==td for x in inc if x['id']!='i1') and not errs,errs);ctx.close()
+TESTS.append(('1','1 날짜 없음 → 오늘, 표기만 다른 구매처 → 기존 이름',t_1))
+
+def t_2(b):
     # 2 AI가 목록의 표기로 답함(엑스와인→XWINE 추론은 AI 몫), 날짜 있음 → 알림 없음
     ctx,pg,errs=ctxnew(b,base,{'items':[item(purchaseDate='2026-12-20',store='XWINE')],'reply':'읽음'});read(pg)
     ok('B1 날짜·구매처를 모두 찾으면 알림 없이 그대로',pg.evaluate("inDraft[0].purchaseDate")=='2026-12-20' and pg.evaluate("inDraft[0].store")=='XWINE' and pg.locator('#review-notes').count()==0);ctx.close()
+TESTS.append(('2','2 AI가 목록의 표기로 답함(엑스와인→XWINE 추론은 AI 몫), 날짜 있음 → 알림 없음',t_2))
+
+def t_3(b):
     # 3 목록에 없는 새 구매처 → 읽은 대로 + 보고
     ctx,pg,errs=ctxnew(b,base,{'items':[item(purchaseDate='2026-12-20',store='Vinello'),item(name='Chianti',purchaseDate='',store='Vinello')],'reply':'읽음'});read(pg)
     t=pg.inner_text('#review-notes')
     ok('C1 못 찾은 구매처는 읽은 대로 적고 확인 화면에 알림',pg.evaluate("inDraft.map(x=>x.store)")==['Vinello','Vinello'] and '"Vinello"' in t and '읽은 대로 적었습니다' in t and t.count('Vinello')==1,t)
     ok('C2 일부만 날짜가 없으면 몇 종인지 알림','1종은 오늘' in t and pg.evaluate("inDraft[0].purchaseDate")=='2026-12-20',t)
     ctx.close()
+TESTS.append(('3','3 목록에 없는 새 구매처 → 읽은 대로 + 보고',t_3))
+
+def t_4(b):
     # 4 구매처 목록이 아예 없을 때(첫 사용) → 구매처 알림 없음
     ctx,pg,errs=ctxnew(b,{'wines':[],'drinks':[],'incoming':[]},{'items':[item(purchaseDate='2026-12-20',store='Vinello')],'reply':'읽음'});read(pg)
     ok('D1 쓰던 구매처가 하나도 없으면 알림 없음',pg.locator('#review-notes').count()==0 and '구매처 이름 목록' not in pg.evaluate("window.__prompts[0]") and not errs,errs);ctx.close()
+TESTS.append(('4','4 구매처 목록이 아예 없을 때(첫 사용) → 구매처 알림 없음',t_4))
+
+def t_5(b):
     # 5 스모크: 탭 이동·설정·등록 화면에서 오류 없음, 버전 일치
     ctx,pg,errs=ctxnew(b,base,{});pg.goto(URL);pg.wait_for_timeout(600)
     for h in ['#cellar','#incoming','#stats','#history','']:
@@ -51,16 +90,10 @@ with sync_playwright() as p:
     sw=open(os.path.join(ROOT,'sw.js')).read()
     ok('S1 모든 탭과 설정이 오류 없이 열림',not errs and pg.evaluate("window.__booted")==True,errs)
     ok('S2 앱 버전과 sw.js 캐시 버전 일치',"cellar-v%d'"%pg.evaluate("BUILD.n") in sw and len(sw)>1500,pg.evaluate("BUILD.n"));ctx.close()
-    # ───────── 핵심 흐름 회귀 검사 ─────────
-    W=lambda pg:pg.evaluate("JSON.parse(localStorage.getItem('cellar.v1')).wines")
-    D=lambda pg:pg.evaluate("JSON.parse(localStorage.getItem('cellar.v1'))")
-    def fillw(pg,v='2023',qty='1',price='300000',store='Winezip',prod='Château Margaux',name='Pavillon Rouge',now=False,save=True):
-        pg.click('#add-btn');pg.wait_for_selector('#wine-form');pg.fill('#f-producer',prod);pg.fill('#f-name',name);pg.fill('#f-vintage',v);pg.fill('#f-qty',qty);pg.select_option('#f-cur','KRW');pg.fill('#f-price',price);pg.fill('#f-store',store)
-        if now:pg.check('input[name=f-now][value="1"]')
-        if save:pg.click('#save-wine')
-    empty={'wines':[],'drinks':[],'incoming':[]}
-    mw=lambda **k:dict({'id':'a','producer':'Château Margaux','name':'Pavillon Rouge','vintage':2023,'qty':2,'size':750,'style':'레드','createdAt':1,'about':'기존 해설','price':300000,'priceOrig':300000,'currency':'KRW','store':'Winezip','location':'삼성셀러','purchaseDate':'2026-10-01'},**k)
 
+TESTS.append(('5','5 스모크: 탭 이동·설정·등록 화면에서 오류 없음, 버전 일치',t_5))
+
+def t_E(b):
     # E 등록
     ctx,pg,errs=ctxnew(b,empty,{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     fillw(pg,qty='3');pg.wait_for_selector('[data-detail]')
@@ -84,6 +117,9 @@ with sync_playwright() as p:
     fillw(pg,price='280000');pg.wait_for_selector('[data-detail]')
     ok('F6 다 마신 와인과 같은 와인은 묻지 않고 새 항목으로',len(W(pg))==2 and sorted(x['qty'] for x in W(pg))==[0,1] and not errs,errs);ctx.close()
 
+TESTS.append(('E','E 등록 / F 같은 와인 다시 등록',t_E))
+
+def t_G(b):
     # G 마시기
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw()]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]');pg.click('[data-act=drink]');pg.wait_for_selector('#drink-form')
@@ -98,8 +134,10 @@ with sync_playwright() as p:
     pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     ok('G5 바로 마신 와인은 셀러에 남지 않음',pg.locator('#list [data-wine]').count()==0 and not errs,errs);ctx.close()
 
+TESTS.append(('G','G 마시기',t_G))
+
+def t_H(b):
     # H 입고등록
-    inc={'id':'i1','producer':'Cerbaiona','name':'Sangiovese','vintage':2019,'qty':2,'size':750,'style':'레드','store':'VITATRA.de','purchaseDate':'2026-12-12','priceOrig':56,'currency':'EUR','price':80315,'createdAt':1}
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(store='Winezip')],incoming=[inc]),{});pg.goto(URL+'#incoming');pg.wait_for_timeout(500)
     ok('H1 입고예정 목록과 합계','Cerbaiona' in pg.inner_text('#in-body') and pg.locator('#arrive-btn').count()==1 and pg.locator('#direct-btn').count()==1)
     pg.evaluate("openForm('i1','arrive')");pg.wait_for_selector('#wine-form')
@@ -108,8 +146,10 @@ with sync_playwright() as p:
     d=D(pg);nw=[x for x in d['wines'] if x['id']!='a']
     ok('H3 등록하면 셀러에 들어가고 입고예정에서 그만큼 빠짐',len(nw)==1 and nw[0]['store']=='VITATRA.de' and nw[0]['purchaseDate']=='2026-12-12' and nw[0]['qty']==q0 and sum(x['qty'] for x in d['incoming'])==2-q0 and not errs,(nw,d['incoming'],errs));ctx.close()
 
+TESTS.append(('H','H 입고등록',t_H))
+
+def t_I(b):
     # I 셀러 필터·검색·정렬
-    ws=[mw(id='a',producer='Taittinger',name='Comtes de Champagne Blanc de Blancs',vintage=2011,qty=1,location='삼성셀러',country='프랑스',marketKRW=400000),mw(id='b',producer='Dom Ruinart',name='Blanc de Blancs',vintage=2010,qty=5,location='삼각창고',country='프랑스',marketKRW=350000),mw(id='c',producer='Cerbaiona',name='Brunello',vintage=2019,qty=2,location='',country='이탈리아',marketKRW=0)]
     ctx,pg,errs=ctxnew(b,dict(empty,wines=ws),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     names=lambda:pg.evaluate("[...document.querySelectorAll('#list [data-wine]')].map(x=>x.dataset.wine)")
     pg.fill('#q','comtes 2011');pg.wait_for_timeout(400);ok('I1 단어별 검색(comtes 2011)',names()==['a'],names())
@@ -118,23 +158,35 @@ with sync_playwright() as p:
     pg.select_option('#loc','삼각창고');pg.wait_for_timeout(300);ok('I4 창고별 필터와 시세 합계',names()==['b'] and '5' in pg.inner_text('#count') and '1,750,000' in pg.inner_text('#count-val'),pg.inner_text('#count')+pg.inner_text('#count-val'))
     pg.select_option('#loc','none');pg.wait_for_timeout(300);ok('I5 위치 미지정 필터',names()==['c'] and not errs,errs);ctx.close()
 
+TESTS.append(('I','I 셀러 필터·검색·정렬',t_I))
+
+def t_J(b):
     # J 뒤로가기
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw()]),{});pg.goto(URL);pg.wait_for_timeout(500)
     pg.click('nav a[data-tab=cellar]');pg.wait_for_timeout(300);pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]')
     pg.go_back();pg.wait_for_timeout(400);ok('J1 상세에서 뒤로가면 화면만 닫히고 셀러에 머묾',pg.evaluate("document.querySelector('#sheet').hidden") and pg.evaluate("location.hash")=='#cellar')
     pg.go_back();pg.wait_for_timeout(400);ok('J2 탭에서 뒤로가면 앱이 꺼지지 않고 홈으로','index.html' in pg.url and pg.evaluate("location.hash") in('','#home','#') and not errs,pg.url);ctx.close()
 
+TESTS.append(('J','J 뒤로가기',t_J))
+
+def t_K(b):
     # K 삭제
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(),mw(id='b',name='Other')]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]');pg.click('[data-act=ask-del-wine]');pg.wait_for_timeout(300);pg.click('[data-act=del-wine]');pg.wait_for_timeout(500)
     ok('K1 와인 삭제는 확인을 거쳐 그 와인만 지움',[x['id'] for x in W(pg)]==['b'] and not errs,errs);ctx.close()
 
+TESTS.append(('K','K 삭제',t_K))
+
+def t_L(b):
     # L 손상된 데이터로도 열림
     ctx,pg,errs=ctxnew(b,{'wines':[None,{'id':'x'},mw(),'bad',{'id':'y','qty':'3','vintage':None,'producer':5}],'drinks':[None,{'id':'d'}],'incoming':'nope'},{});pg.goto(URL);pg.wait_for_timeout(700)
     for h in ['#cellar','#incoming','#stats','#history','']:
         pg.evaluate("h=>{location.hash=h}",h);pg.wait_for_timeout(250)
     ok('L1 값이 깨진 데이터가 섞여 있어도 모든 탭이 열림',pg.evaluate("window.__booted")==True and not errs,errs);ctx.close()
 
+TESTS.append(('L','L 손상된 데이터로도 열림',t_L))
+
+def t_M(b):
     # M 백업 파일 내보내기·불러오기
     import tempfile;tmp=tempfile.mkdtemp()
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(qty=3),mw(id='b',name='B',qty=1),mw(id='z',name='Z',qty=0)],drinks=[{'id':'d1','wineId':'z','date':'2026-12-01','title':'Z','createdAt':1}],incoming=[{'id':'i1','producer':'In','name':'One','qty':1,'createdAt':1}]),{});pg.goto(URL);pg.wait_for_timeout(500)
@@ -150,8 +202,10 @@ with sync_playwright() as p:
     pg.click('[data-act=do-import]');pg.wait_for_timeout(500)
     ok('M4 바꾸기를 누르면 백업 내용으로 교체',pg.evaluate("[wines.length,incoming.length,drinks.length]")==[1,0,1] and not errs,errs);ctx.close()
 
+TESTS.append(('M','M 백업 파일 내보내기·불러오기',t_M))
+
+def t_N(b):
     # N 자동 백업(GitHub) — 가짜 GitHub
-    GH="""window.__gh={priv:true,files:{},puts:[],fail:0,auth:[]};const _g=window.fetch;window.fetch=async(u,o)=>{u=String(u);if(!u.startsWith('https://api.github.com/'))return _g(u,o);o=o||{};const G=window.__gh;G.auth.push(o.headers.authorization);const J=(b,s)=>new Response(typeof b==='string'?b:JSON.stringify(b),{status:s||200});if(G.fail)return J({},G.fail);const m=u.match(/repos\\/([^/]+\\/[^/]+)(\\/contents\\/(.+))?$/);if(m[1]!=='me/bk')return J({},404);if(!m[2])return J({private:G.priv});const n=m[3];if((o.method||'GET')==='GET'){if(!(n in G.files))return J({},404);return o.headers.accept.includes('raw')?J(G.files[n]):J({sha:'s'+n})}const b=JSON.parse(o.body);if(n in G.files&&b.sha!=='s'+n)return J({},409);G.files[n]=new TextDecoder().decode(Uint8Array.from(atob(b.content),c=>c.charCodeAt(0)));G.puts.push(n);return J({},200)}"""
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(name='한글 이름')],drinks=[{'id':'d1','wineId':'a','date':'2026-12-01','title':'t','createdAt':1}],incoming=[{'id':'i1','producer':'In','name':'One','qty':1,'createdAt':1}]),{});pg.add_init_script(GH);pg.goto(URL);pg.wait_for_timeout(500)
     pg.evaluate("(()=>{thumbs['a']='data:image/svg+xml,AAA';thumbs['a~2']='data:image/svg+xml,BBB'})()")
     pg.click('#set-btn');pg.wait_for_timeout(300)
@@ -177,6 +231,9 @@ with sync_playwright() as p:
     pg.click('[data-act=bk-restore]');pg.wait_for_selector('.cmp');pg.click('[data-act=do-import]');pg.wait_for_timeout(600)
     ok('N11 GitHub에서 불러오면 와인·기록·입고예정·사진이 되살아남',pg.evaluate("[wines.length,drinks.length,incoming.length,Object.keys(thumbs).length,wines[0].qty]")==[1,1,1,2,6] and not errs,errs);ctx.close()
 
+TESTS.append(('N','N 자동 백업(GitHub) — 가짜 GitHub',t_N))
+
+def t_O(b):
     # O 마신 기록 정렬 / P 빠진 정보 점검
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(id='a',marketKRW=50000),mw(id='b',name='B',qty=0,marketKRW=900000),mw(id='c',name='C',marketKRW=0,price=None,location='')],drinks=[{'id':'d1','wineId':'a','date':'2026-12-10','title':'A a','price':70000,'createdAt':1},{'id':'d2','wineId':'b','date':'2026-11-05','title':'B b','price':30000,'createdAt':2},{'id':'d3','wineId':'c','date':'2026-12-15','title':'C c','createdAt':3},{'id':'d4','wineId':'gone','date':'2026-10-01','title':'D d','price':99000,'createdAt':4}]),{});pg.goto(URL+'#history');pg.wait_for_timeout(600)
     hn=lambda:pg.evaluate("[...document.querySelectorAll('#hist .log .w-name')].map(x=>x.innerText.trim())")
@@ -189,6 +246,9 @@ with sync_playwright() as p:
     pg.click('.check-line');pg.wait_for_timeout(300)
     cats=pg.evaluate("[...document.querySelectorAll('#sheet .rlist button')].map(b=>b.innerText.replace(/\\s+/g,' ').trim())")
     ok('P2 항목별 종수',cats==['구매가 없음 1종','보관 위치 미지정 1종','시세 없음 1종'] and not errs,cats);ctx.close()
+TESTS.append(('O','O 마신 기록 정렬 / P 빠진 정보 점검',t_O))
+
+def t_Q(b):
     # Q 수량 − / + 버튼
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(qty=2)],incoming=[inc]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     pg.click('#add-btn');pg.wait_for_selector('#wine-form');v0=pg.input_value('#f-qty')
@@ -207,9 +267,9 @@ with sync_playwright() as p:
     bx=pg.evaluate("(()=>{const r=[...document.querySelectorAll('.stepper .btn')].map(x=>x.getBoundingClientRect());return r.every(x=>x.width>=44&&x.height>=40)})()")
     pg.locator('.stepper').scroll_into_view_if_needed();pg.screenshot(path='/tmp/stepper.png')
     ok('Q7 버튼이 손가락으로 누르기 충분한 크기',bx and not errs,errs);ctx.close()
-    # ───────── AI·사진·통계·이름 통일·스와이프 ─────────
-    IMG={'name':'s.png','mimeType':'image/png','buffer':__import__('base64').b64decode(PNG)}
-    setr=lambda pg,r:pg.evaluate("r=>{window.__reply=r}",r)
+TESTS.append(('Q','Q 수량 − / + 버튼',t_Q))
+
+def t_R(b):
     # R 와인 한 건 AI 대화
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw()]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]');pg.click('[data-act=ask]');pg.wait_for_selector('#ask-text')
@@ -220,6 +280,9 @@ with sync_playwright() as p:
     ok('R2 확정하면 반영되고 대화에 결과 표시',W(pg)[0]['qty']==5 and W(pg)[0]['store']=='와인앤모어' and '변경 내용을 저장했습니다' in pg.inner_text('#chat-log'),W(pg)[0])
     setr(pg,{'changes':{'qty':9},'action':None,'reply':'9병으로 바꿉니다.'});pg.fill('#ask-text','9병으로');pg.evaluate("chatSend('a')");pg.wait_for_selector('[data-act=ask-cancel]');pg.click('[data-act=ask-cancel]');pg.wait_for_timeout(300)
     ok('R3 취소하면 반영하지 않음',W(pg)[0]['qty']==5 and '반영하지 않았습니다' in pg.inner_text('#chat-log') and not errs,errs);ctx.close()
+TESTS.append(('R','R 와인 한 건 AI 대화',t_R))
+
+def t_S(b):
     # S 전체 AI 대화
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(),mw(id='z',producer='FinishedProd',name='Gone',qty=0)],incoming=[dict(inc,store='엑스와인')],drinks=[{'id':'d1','wineId':'z','date':'2026-12-01','title':'FinishedProd Gone','place':'집','createdAt':1}]),{});pg.goto(URL);pg.wait_for_timeout(500)
     pg.click('#ai-btn');pg.wait_for_selector('#askall-text')
@@ -230,6 +293,9 @@ with sync_playwright() as p:
     ok('S2 다 마신 와인(0병)은 셀러 목록에 넣지 않음','"producer":"FinishedProd"' not in pr.replace('\\"','"'),'')
     pg.click('[data-act=askall-apply]');pg.wait_for_timeout(600)
     d=D(pg);ok('S3 확정하면 셀러 와인과 입고예정이 함께 고쳐짐',d['wines'][0]['location']=='삼각창고' and d['incoming'][0]['store']=='XWINE' and not errs,(d['wines'][0].get('location'),d['incoming'][0].get('store'),errs));ctx.close()
+TESTS.append(('S','S 전체 AI 대화',t_S))
+
+def t_T(b):
     # T 라벨 사진 인식
     ctx,pg,errs=ctxnew(b,empty,{'producer':'Chartogne-Taillet','name':'Chemin de Reims','vintage':2020,'style':'스파클링','country':'프랑스','region':'Champagne','grape':'Chardonnay','size':750});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     pg.click('#add-btn');pg.wait_for_selector('#wine-form');pg.set_input_files('#f-file',IMG)
@@ -237,6 +303,9 @@ with sync_playwright() as p:
     ok('T1 라벨 사진을 올리면 AI가 읽어 생산자·와인명·빈티지를 채움',pg.input_value('#f-name')=='Chemin de Reims' and pg.input_value('#f-vintage')=='2020',pg.input_value('#f-name'))
     pg.click('#save-wine');pg.wait_for_selector('[data-detail]')
     ok('T2 읽은 내용으로 등록되고 사진이 남음',W(pg)[0]['producer']=='Chartogne-Taillet' and pg.evaluate("Object.keys(thumbs).length")>=1 and not errs,errs);ctx.close()
+TESTS.append(('T','T 라벨 사진 인식',t_T))
+
+def t_U(b):
     # U 일괄추가
     ctx,pg,errs=ctxnew(b,empty,{'producer':'Batch Prod','name':'Cuvée','vintage':2021,'style':'레드'});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     pg.evaluate("openBatch()");pg.wait_for_timeout(300);pg.set_input_files('#batch-file',[IMG,dict(IMG,name='t.png')])
@@ -248,6 +317,9 @@ with sync_playwright() as p:
     ok('U3 등록하면 다음 초안으로 넘어감',len(W(pg))==1 and pg.locator('[data-act=batch-skip]').count()==1,len(W(pg)))
     pg.click('[data-act=batch-skip]');pg.wait_for_timeout(700)
     ok('U4 두 번째를 삭제하면 1병만 등록된 채 끝남',len(W(pg))==1 and pg.evaluate("batch.filter(x=>x.state==='pending').length")==0 and not errs,errs);ctx.close()
+TESTS.append(('U','U 일괄추가',t_U))
+
+def t_V(b):
     # V 입고등록: 라벨 촬영으로 찾기 / 목록에서 고르기
     inc2=dict(inc,id='i2',producer='Dom Ruinart',name='Blanc de Blancs',vintage=2010,store='XWINE',qty=1)
     ctx,pg,errs=ctxnew(b,dict(empty,incoming=[inc,inc2]),{'producer':'Cerbaiona','name':'Sangiovese','vintage':2019});pg.goto(URL+'#incoming');pg.wait_for_timeout(500)
@@ -259,24 +331,35 @@ with sync_playwright() as p:
     d=D(pg);ok('V3 등록 후 구매처는 예정 정보 그대로, 입고등록 계속하기 버튼',len(d['wines'])==1 and d['wines'][0]['store']=='VITATRA.de' and pg.locator('[data-act=arr-more-cam]').count()>=1 and pg.locator('[data-act=add-more-cam]').count()==0,(d['wines'],pg.inner_text('#sheet')[:150]))
     pg.click('[data-act=arr-more]');pg.wait_for_selector('#arr-list');pg.click('#arr-list [data-act=arr-pick][data-id=i2]');pg.wait_for_selector('#wine-form')
     ok('V4 이어서 목록에서 고르면 그 항목의 구매처(XWINE)가 불려옴',pg.input_value('#f-store')=='XWINE' and pg.input_value('#f-producer')=='Dom Ruinart' and not errs,pg.input_value('#f-store'));ctx.close()
+TESTS.append(('V','V 입고등록: 라벨 촬영으로 찾기 / 목록에서 고르기',t_V))
+
+def t_X(b):
     # X 통계
     ctx,pg,errs=ctxnew(b,dict(empty,wines=ws,drinks=[{'id':'d1','wineId':'a','date':'2026-12-10','title':'A','price':70000,'createdAt':1}]),{});pg.goto(URL+'#stats');pg.wait_for_timeout(600)
     t=pg.inner_text('#stats');ok('X1 통계 화면이 열리고 보유 병 수가 보임',len(t)>50 and '8' in t and not errs,t[:120])
     pg.click('#stats a.tile[href="#history"]');pg.wait_for_timeout(400);ok('X2 마신 기록 타일을 누르면 마신 기록으로',pg.evaluate("location.hash")=='#history' and not errs,errs);ctx.close()
+TESTS.append(('X','X 통계',t_X))
+
+def t_Y(b):
     # Y 이름 통일
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(id='a',producer='Pierre Mignon',name='Grande Reserve Brut',vintage='NV'),mw(id='b',producer='Pierre Mignon',name='Grande Réserve',vintage='NV'),mw(id='c',producer='Pierre Mignon',name='Grande Reserve',vintage=2015)]),{});pg.goto(URL);pg.wait_for_timeout(500)
     pg.evaluate("openNames()");pg.wait_for_timeout(300)
     ok('Y1 같은 빈티지의 비슷한 이름만 묶어 추천(빈티지가 다르면 제외)',pg.locator('#sheet fieldset.ngrp').count()==1 and pg.locator('#sheet fieldset.ngrp .nopt').count()==3,pg.inner_text('#sheet')[:200])
     pg.click('[data-act=names-apply]');pg.wait_for_timeout(500)
     w=W(pg);ok('Y2 적용하면 표기만 통일되고 항목은 합치지 않음',len(w)==3 and w[0]['name']==w[1]['name'] and w[2]['name']=='Grande Reserve' and not errs,[x['name'] for x in w]);ctx.close()
+TESTS.append(('Y','Y 이름 통일',t_Y))
+
+def t_Z(b):
     # Z 스와이프
-    SW="([sel,x0,x1])=>{const el=document.querySelector(sel);const mk=(x)=>new Touch({identifier:1,target:el,clientX:x,clientY:400});el.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[mk(x0)],changedTouches:[mk(x0)]}));el.dispatchEvent(new TouchEvent('touchend',{bubbles:true,touches:[],changedTouches:[mk(x1)]}))}"
     ctx,pg,errs=ctxnew(b,dict(empty,wines=ws),{},touch=True);pg.goto(URL);pg.wait_for_timeout(600)
     pg.evaluate(SW,['main',300,80]);pg.wait_for_timeout(400);ok('Z1 왼쪽으로 밀면 다음 탭(셀러)',pg.evaluate("location.hash")=='#cellar',pg.evaluate("location.hash"))
     pg.evaluate(SW,['main',80,300]);pg.wait_for_timeout(400);ok('Z2 오른쪽으로 밀면 이전 탭(홈)',pg.evaluate("location.hash") in('','#home','#'),pg.evaluate("location.hash"))
     pg.evaluate("location.hash='#cellar'");pg.wait_for_timeout(400);first=pg.evaluate("document.querySelector('#list [data-wine]').dataset.wine");pg.tap('#list [data-wine]');pg.wait_for_selector('[data-detail]')
     pg.evaluate(SW,['#sheet [data-detail]',300,80]);pg.wait_for_timeout(500)
     ok('Z3 상세 화면에서 밀면 다음 와인',pg.evaluate("document.querySelector('#sheet [data-detail]').dataset.detail")!=first and not errs,errs);ctx.close()
+TESTS.append(('Z','Z 스와이프',t_Z))
+
+def t_AA(b):
     # AA AI 대화가 멈춘 것처럼 보일 때: 시간 표시·중단·시간 초과
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw()]),{'updates':[],'reply':'네, 레드 와인입니다.'});pg.goto(URL);pg.wait_for_timeout(500)
     pg.click('#ai-btn');pg.wait_for_selector('#askall-text');pg.evaluate("window.__hang=true")
@@ -288,6 +371,9 @@ with sync_playwright() as p:
     ok('AA3 답이 끝내 안 오면 스스로 멈추고 이유를 알림','답이 오지 않아 멈췄습니다' in pg.inner_text('#chat-log') and pg.evaluate("chats.all.busy")=='',pg.inner_text('#chat-log')[-160:])
     pg.evaluate("AI_TIMEOUT=180000;window.__hang=false");pg.fill('#askall-text','다시 한 번');pg.evaluate("chatSend('all')");pg.wait_for_timeout(800)
     ok('AA4 그 뒤에 다시 보내면 정상적으로 답을 받음','레드 와인입니다' in pg.inner_text('#chat-log') and pg.evaluate("aiAborts.size")==0 and not errs,errs);ctx.close()
+TESTS.append(('AA','AA AI 대화가 멈춘 것처럼 보일 때: 시간 표시·중단·시간 초과',t_AA))
+
+def t_AB(b):
     # AB 시세 직접 수정
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(marketKRW=0),mw(id='b',name='Other',marketKRW=120000,marketSrc='Wine-Searcher',marketOrig=80,marketCur='EUR',marketFx=1500)]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     pg.evaluate("openForm('a')");pg.wait_for_selector('#f-market');pg.fill('#f-market','80000');ok('AB1 수정 화면에 시세 칸, 천 단위 콤마',pg.input_value('#f-market')=='80,000')
@@ -305,6 +391,9 @@ with sync_playwright() as p:
     ok('AB7 확인 카드에 바뀌는 시세가 보임','95,000원' in pg.inner_text('#chat-log'),pg.inner_text('#chat-log')[-200:])
     pg.click('[data-act=askall-apply]');pg.wait_for_timeout(600)
     w=[x for x in W(pg) if x['id']=='b'][0];ok('AB8 확정하면 시세가 바뀌고 예전 출처·환율 표시는 지워짐',w['marketKRW']==95000 and w.get('marketManual')==True and not w.get('marketSrc') and not w.get('marketOrig') and not errs,(w,errs));ctx.close()
+TESTS.append(('AB','AB 시세 직접 수정',t_AB))
+
+def t_AC(b):
     # AC 해설·시세 다시 받기: 진행 시간과 결과 표시
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(marketKRW=0),mw(id='b',name='Other',marketKRW=120000)]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     pg.click('#ai-btn');pg.wait_for_selector('#askall-text')
@@ -321,6 +410,9 @@ with sync_playwright() as p:
     setr(pg,{'changes':{},'action':'refresh','reply':'시세를 다시 받습니다.'});pg.evaluate("closeSheet()");pg.wait_for_timeout(300);pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]');pg.click('[data-act=ask]');pg.wait_for_selector('#ask-text')
     pg.evaluate("window.__reply2={about:'좋은 와인',avgPrice:null}");pg.fill('#ask-text','시세 다시');pg.evaluate("(()=>{chatSend('a').then(()=>{});setTimeout(()=>{window.__reply=window.__reply2},150);return 1})()");pg.wait_for_function("document.querySelector('#chat-log .trk-row.done')",timeout=15000)
     t=pg.inner_text('#chat-log');ok('AC3 시세를 못 찾으면 못 찾았다고 알리고 직접 넣는 방법을 안내','시세를 찾지 못했습니다' in t and '직접 넣겠습니다' in t and not errs,(t[-200:],errs));ctx.close()
+TESTS.append(('AC','AC 해설·시세 다시 받기: 진행 시간과 결과 표시',t_AC))
+
+def t_AD(b):
     # AD 셀러 시세 총액의 날짜별 기록
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(qty=2,marketKRW=100000),mw(id='b',name='B',qty=1,marketKRW=0),mw(id='z',name='Z',qty=0,marketKRW=900000)]),{});pg.goto(URL+'#stats');pg.wait_for_timeout(600)
     k=pg.evaluate("snapDay()");ok('AD1 앱을 열면 오늘 값이 기록됨(시세 있는 보유 와인만)',pg.evaluate("snaps[snapDay()]")==[200000,3,900000],pg.evaluate("JSON.stringify(snaps)"))
@@ -341,6 +433,9 @@ with sync_playwright() as p:
     pg.screenshot(path='/tmp/snap.png',full_page=True)
     ex=pg.evaluate("(()=>{let t='';const o=window.download;window.download=(n,x)=>{t=x};document.querySelector('#set-btn')&&0;return JSON.stringify({snaps})})()")
     ok('AD12 기록이 백업 대상에 포함됨',d20 not in ex and pg.evaluate("window.__d(40)") in ex and not errs,errs);ctx.close()
+TESTS.append(('AD','AD 셀러 시세 총액의 날짜별 기록',t_AD))
+
+def t_AE(b):
     # AE 마신 기록의 금액: 구매가가 없으면 시세
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(id='a',price=None,priceOrig=None,marketKRW=80000,qty=3),mw(id='c',name='NoBoth',price=None,priceOrig=None,marketKRW=0)],drinks=[{'id':'old','wineId':'a','date':'2026-12-01','title':'옛 기록','createdAt':1}]),{});pg.goto(URL+'#history');pg.wait_for_timeout(600)
     t=pg.inner_text('#hist');ok('AE1 금액 없이 남긴 예전 기록도 시세로 보이고 합계에 포함(시세라고 표시)','구매가 없음 · 시세 80,000원' in t and '80,000원 (1병은 시세)' in t,t[:200])
@@ -356,6 +451,9 @@ with sync_playwright() as p:
     pg.evaluate("closeSheet()");pg.wait_for_timeout(200);pg.click('#ai-btn');pg.wait_for_selector('#askall-text');setr(pg,{'updates':[],'reply':'ok'});pg.fill('#askall-text','마신 것들 금액은?');pg.evaluate("chatSend('all')");pg.wait_for_timeout(500)
     pr=pg.evaluate("window.__prompts[window.__prompts.length-1]").replace('\\"','"')
     ok('AE6 AI에게도 시세로 적은 금액임을 알려 줌','"priceIsMarket":true' in pr and '시세라고 밝힌다' in pr and not errs,errs);ctx.close()
+TESTS.append(('AE','AE 마신 기록의 금액: 구매가가 없으면 시세',t_AE))
+
+def t_AF(b):
     # AF 월별 구매에 입고예정 포함
     ctx,pg,errs=ctxnew(b,empty,{});pg.goto(URL);pg.wait_for_timeout(400)
     pg.evaluate("(()=>{const t=today();wines.push({id:'a',producer:'A',name:'a',qty:2,style:'레드',createdAt:1,about:'x',price:100000,purchaseDate:t});drinks.push({id:'d1',wineId:'a',date:t,title:'A a',createdAt:1});incoming.push({id:'i1',producer:'In',name:'One',qty:3,price:50000,purchaseDate:t,createdAt:1});persist();location.hash='#stats'})()");pg.wait_for_timeout(500)
@@ -365,6 +463,9 @@ with sync_playwright() as p:
     ok('AF2 막대를 누르면 입고예정이 몇 병 포함됐는지 보임','입고예정 3병 포함' in pg.inner_text('[data-chart=buy] .ch-read') and '입고예정(직구)도 포함' in pg.inner_text('#stats'),pg.inner_text('[data-chart=buy] .ch-read'))
     pg.evaluate("openForm('i1','arrive')");pg.wait_for_selector('#wine-form');pg.fill('#f-qty','3');pg.click('#save-wine');pg.wait_for_timeout(700)
     m=pg.evaluate("monthly('buy').slice(-1)[0]");ok('AF3 입고등록해도 두 번 세지 않음',m['qty']==6 and m['amt']==450000 and m['inq']==0 and not errs,(m,errs));ctx.close()
+TESTS.append(('AF','AF 월별 구매에 입고예정 포함',t_AF))
+
+def t_AG(b):
     # AG 스파클링·샴페인은 빈티지를 못 찾으면 NV
     ctx,pg,errs=ctxnew(b,empty,{'producer':'Pierre Mignon','name':'Grande Réserve','vintage':None,'style':'스파클링','country':'프랑스'});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     pg.click('#add-btn');pg.wait_for_selector('#wine-form');pg.set_input_files('#f-file',IMG)
@@ -379,6 +480,9 @@ with sync_playwright() as p:
     ok('AG4 스파클링이 아니면 빈티지를 비워 둠',pg.input_value('#f-vintage')=='');ctx.close()
     ctx,pg,errs=ctxnew(b,empty,{'items':[item(producer='Krug',name='Grande Cuvée',vintage=None,style='스파클링',purchaseDate='2026-12-20',store='XWINE'),item(vintage=None,purchaseDate='2026-12-20',store='XWINE'),item(producer='Billecart-Salmon',name='Rosé',vintage='',style='로제 샴페인',purchaseDate='2026-12-20',store='XWINE')],'reply':'읽음'});read(pg)
     ok('AG5 직구등록: 스파클링·로제 샴페인만 NV로 채움',pg.evaluate("inDraft.map(x=>x.vintage==null?'':String(x.vintage))")==['NV','','NV'] and not errs,pg.evaluate("inDraft.map(x=>x.vintage)"));ctx.close()
+TESTS.append(('AG','AG 스파클링·샴페인은 빈티지를 못 찾으면 NV',t_AG))
+
+def t_AH(b):
     # AH 위치 옮기기: 일부만 옮기기
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(qty=3,location='삼각창고',marketKRW=90000),mw(id='s',name='Single',qty=1,location='삼각창고'),mw(id='o',name='Other',qty=1,location='거실 창고')],drinks=[{'id':'d1','wineId':'a','date':'2026-12-01','title':'x','createdAt':1}]),{});pg.goto(URL);pg.wait_for_timeout(500)
     pg.evaluate("(()=>{thumbs['a']='data:image/svg+xml,AAA';thumbs['a~2']='data:image/svg+xml,BBB'})()")
@@ -395,6 +499,9 @@ with sync_playwright() as p:
     ok('AH6 같은 위치로 또 옮기면 항목을 늘리지 않고 그 항목에 더함',len(nw)==1 and nw[0]['qty']==2 and [x for x in w if x['id']=='a'][0]['qty']==1 and len(w)==4,[(x['id'],x['qty']) for x in w])
     ok('AH7 전체 병 수와 마신 기록은 그대로',sum(x['qty'] for x in w)==5 and D(pg)['drinks'][0]['wineId']=='a')
     pg.goto(URL+'#cellar');pg.wait_for_timeout(500);ok('AH8 셀러 목록에서는 같은 와인 한 줄로 묶임',pg.locator('#list [data-group]').count()==1 and pg.locator('#list .wine').count()==3 and not errs,(pg.locator('#list .wine').count(),errs));ctx.close()
+TESTS.append(('AH','AH 위치 옮기기: 일부만 옮기기',t_AH))
+
+def t_AI(b):
     # AI 와인 고르기: 검색 결과가 키보드에 가려지지 않게 위쪽에
     many=[mw(id='w%d'%i,producer='Prod%d'%i,name='Wine%d'%i,qty=1) for i in range(30)]+[mw(id='tx',producer='Champagne Bollinger',name='PN TX20',vintage='NV',qty=1)]
     ctx,pg,errs=ctxnew(b,dict(empty,wines=many),{});pg.goto(URL);pg.wait_for_timeout(500)
@@ -406,6 +513,9 @@ with sync_playwright() as p:
         ok('AI %s: 목록을 내려도 검색 칸은 위에 고정'%label,pg.locator('#pick-q').bounding_box()['y']<450 and pg.locator('#pick-list .pick').count()>20)
         pg.evaluate("closeSheet()");pg.wait_for_timeout(300)
     ok('AI 오류 없음',not errs,errs);ctx.close()
+TESTS.append(('AI','AI 와인 고르기: 검색 결과가 키보드에 가려지지 않게 위쪽에',t_AI))
+
+def t_AJ(b):
     # AJ 위치 옮기기: 지금 위치·옮길 위치 표시와 확인
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(qty=2,location='삼각창고'),mw(id='o',name='Other',qty=1,location='거실옷장')]),{});pg.goto(URL);pg.wait_for_timeout(500)
     pg.evaluate("openMove('a')");pg.wait_for_selector('#move-form')
@@ -419,6 +529,9 @@ with sync_playwright() as p:
     ok('AJ4 어디에서 어디로 몇 병인지 묻는다',pg.inner_text('#m-ask-text')=='삼각창고에서 거실옷장(으)로 2병 중 1병을 옮기시겠습니까?' and W(pg)[0]['qty']==2,pg.inner_text('#m-ask-text'))
     pg.click('[data-act=move-yes]');pg.wait_for_timeout(500)
     w=W(pg);ok('AJ5 네를 눌러야 옮겨짐',sorted((x['location'],x['qty']) for x in w if x['name']=='Pavillon Rouge')==[('거실옷장',1),('삼각창고',1)] and not errs,[(x['location'],x['qty']) for x in w]);ctx.close()
+TESTS.append(('AJ','AJ 위치 옮기기: 지금 위치·옮길 위치 표시와 확인',t_AJ))
+
+def t_AK(b):
     # AK 상세 화면의 옮기기 버튼
     ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(qty=1,location='삼각창고'),mw(id='o',name='Other',qty=1,location='거실옷장')]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
     pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]')
@@ -427,5 +540,52 @@ with sync_playwright() as p:
     pg.click('[data-act=move-open]');pg.wait_for_selector('#move-form');ok('AK2 누르면 그 와인의 위치 옮기기 화면',pg.inner_text('#m-from')=='삼각창고')
     pg.select_option('#m-location','거실옷장');pg.click('#save-move');pg.wait_for_timeout(200);pg.click('[data-act=move-yes]');pg.wait_for_timeout(500)
     ok('AK3 옮겨짐',W(pg)[0]['location']=='거실옷장' and not errs,errs);ctx.close()
-    b.close()
-srv.terminate();print('TOTAL',sum(res),'/',len(res))
+TESTS.append(('AK','AK 상세 화면의 옮기기 버튼',t_AK))
+
+def weight(fn):
+    import inspect
+    src=inspect.getsource(fn);return 300+sum(int(x) for x in re.findall(r'wait_for_timeout\((\d+)\)',src))+400*src.count('ctxnew(')
+def run_some(ids):
+    srv=subprocess.Popen(['python3','-m','http.server',str(ARGS.port)],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(.8)
+    try:
+        with sync_playwright() as p:
+            b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+            for bid,title,fn in TESTS:
+                if bid not in ids:continue
+                n0=len(res)
+                try:fn(b)
+                except Exception as e:
+                    res.append(False);print('FAIL %s 묶음이 도중에 멈춤 (%s):'%(bid,title),str(e).split('\n')[0][:300])
+                for c in list(b.contexts):
+                    try:c.close()
+                    except Exception:pass
+            b.close()
+    finally:srv.terminate()
+    print('PART',sum(res),len(res))
+if __name__=='__main__':
+    allids=[t[0] for t in TESTS]
+    if ARGS.list:
+        for bid,title,fn in TESTS:print(bid,'\t',title)
+        sys.exit(0)
+    if ARGS.part:run_some(set(ARGS.part.split(',')));sys.exit(0)
+    want=allids
+    if ARGS.only:
+        want=[x for x in allids if x in set(ARGS.only.split(','))|{'5'}]
+        miss=set(ARGS.only.split(','))-set(allids)
+        if miss:print('없는 묶음:',','.join(sorted(miss)));sys.exit(2)
+    jobs=max(1,min(ARGS.jobs,len(want)))
+    # 무게(대기 시간 합)가 비슷하게 묶음을 나눈다
+    parts=[[] for _ in range(jobs)];load=[0]*jobs
+    for bid in sorted(want,key=lambda x:-weight(dict((t[0],t[2]) for t in TESTS)[x])):
+        k=load.index(min(load));parts[k].append(bid);load[k]+=weight(dict((t[0],t[2]) for t in TESTS)[bid])
+    t0=time.time()
+    procs=[subprocess.Popen([sys.executable,os.path.abspath(__file__),'--part',','.join(ps),'--port',str(8765+i)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) for i,ps in enumerate(parts)]
+    good=tot=0;done=0
+    for pr in procs:
+        o=pr.communicate()[0];m=re.search(r'PART (\d+) (\d+)',o)
+        for l in o.split('\n'):
+            if l.startswith('FAIL') or (not m and l.strip() and 'agent-proxy' not in l):print(l[:900])
+        if m:good+=int(m.group(1));tot+=int(m.group(2));done+=1
+    if done<len(procs):print('FAIL 검사 실행이 끝까지 가지 못했습니다');tot+=1
+    print('TOTAL %d / %d  (%d묶음, %.0f초)'%(good,tot,len(want),time.time()-t0))
+    sys.exit(0 if good==tot else 1)

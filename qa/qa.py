@@ -395,5 +395,16 @@ with sync_playwright() as p:
     ok('AH6 같은 위치로 또 옮기면 항목을 늘리지 않고 그 항목에 더함',len(nw)==1 and nw[0]['qty']==2 and [x for x in w if x['id']=='a'][0]['qty']==1 and len(w)==4,[(x['id'],x['qty']) for x in w])
     ok('AH7 전체 병 수와 마신 기록은 그대로',sum(x['qty'] for x in w)==5 and D(pg)['drinks'][0]['wineId']=='a')
     pg.goto(URL+'#cellar');pg.wait_for_timeout(500);ok('AH8 셀러 목록에서는 같은 와인 한 줄로 묶임',pg.locator('#list [data-group]').count()==1 and pg.locator('#list .wine').count()==3 and not errs,(pg.locator('#list .wine').count(),errs));ctx.close()
+    # AI 와인 고르기: 검색 결과가 키보드에 가려지지 않게 위쪽에
+    many=[mw(id='w%d'%i,producer='Prod%d'%i,name='Wine%d'%i,qty=1) for i in range(30)]+[mw(id='tx',producer='Champagne Bollinger',name='PN TX20',vintage='NV',qty=1)]
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=many),{});pg.goto(URL);pg.wait_for_timeout(500)
+    for label,sel in [('위치 옮기기','[data-home=move]'),('마시기','[data-home=drink]')]:
+        pg.click(sel);pg.wait_for_selector('#pick-q');pg.fill('#pick-q','tx');pg.wait_for_timeout(300)
+        qb=pg.locator('#pick-q').bounding_box();rb=pg.locator('#pick-list .pick').first.bounding_box()
+        ok('AI %s: 결과가 1개여도 검색 칸과 결과가 화면 위쪽 절반 안에 보임'%label,pg.locator('#pick-list .pick').count()==1 and qb['y']<450 and rb['y']+rb['height']<450,(qb['y'],rb['y']))
+        pg.fill('#pick-q','');pg.wait_for_timeout(300);pg.evaluate("document.querySelector('#sheet .sheet-body').scrollTop=600");pg.wait_for_timeout(200)
+        ok('AI %s: 목록을 내려도 검색 칸은 위에 고정'%label,pg.locator('#pick-q').bounding_box()['y']<450 and pg.locator('#pick-list .pick').count()>20)
+        pg.evaluate("closeSheet()");pg.wait_for_timeout(300)
+    ok('AI 오류 없음',not errs,errs);ctx.close()
     b.close()
 srv.terminate();print('TOTAL',sum(res),'/',len(res))

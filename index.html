@@ -501,7 +501,10 @@ nav a svg{width:22px;height:22px}
 .pick span:first-child{min-width:0;overflow-wrap:anywhere}
 .pick small{color:var(--muted);white-space:nowrap}
 .statebar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;background:color-mix(in srgb,var(--accent) 10%,var(--surface));border-radius:3px;padding:6px 6px 6px 12px}
-#pick-q{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:3px;padding:10px 12px;font-size:16px;min-height:44px}
+/* 와인 고르기: 검색 결과가 적어도 화면이 아래로 줄어들지 않게 높이를 고정하고, 검색 칸을 맨 위에 붙여 결과가 키보드 위쪽에 보이게 한다 */
+.sheet:has(#pick-q){height:92%}
+.sheet:has(#pick-q:focus) .sheet-body{padding-bottom:55vh}
+#pick-q{position:sticky;top:0;z-index:2;flex:none;box-shadow:0 0 0 6px var(--bg);width:100%;border:1px solid var(--line);background:var(--surface);border-radius:3px;padding:10px 12px;font-size:16px;min-height:44px}
 
 /* ---------- Maison 테마: 백화점 부티크처럼 — 석재빛 바탕, 먹색 버튼, 황동 실선, 로만 서체 ---------- */
 h1,.w-vint,.w-qty,.score,.tile b,.hero .v,.prod-head b,.sheet-head h2,.sec h2,#list .w-name,.rn{font-synthesis:none}
@@ -2358,7 +2361,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:107,date:'2026-12-26',notes:[
+const BUILD={n:108,date:'2026-12-26',notes:[
+  '와인 고르기(마시기·위치 옮기기): 검색 칸을 화면 위에 고정하고 결과를 바로 아래에 표시(키보드에 가려지지 않게)',
   '위치 옮기기: 여러 병 중 일부만 옮기기(옮긴 병은 같은 정보의 별도 항목으로 나뉨)',
   '스파클링·샴페인·로제 샴페인은 빈티지를 못 찾으면 NV로 채움(라벨 인식, 직구등록, AI 추가)',
   '통계: 월별 구매에 아직 도착하지 않은 입고예정(직구)도 포함',

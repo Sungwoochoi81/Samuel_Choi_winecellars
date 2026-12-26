@@ -419,5 +419,13 @@ with sync_playwright() as p:
     ok('AJ4 어디에서 어디로 몇 병인지 묻는다',pg.inner_text('#m-ask-text')=='삼각창고에서 거실옷장(으)로 2병 중 1병을 옮기시겠습니까?' and W(pg)[0]['qty']==2,pg.inner_text('#m-ask-text'))
     pg.click('[data-act=move-yes]');pg.wait_for_timeout(500)
     w=W(pg);ok('AJ5 네를 눌러야 옮겨짐',sorted((x['location'],x['qty']) for x in w if x['name']=='Pavillon Rouge')==[('거실옷장',1),('삼각창고',1)] and not errs,[(x['location'],x['qty']) for x in w]);ctx.close()
+    # AK 상세 화면의 옮기기 버튼
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(qty=1,location='삼각창고'),mw(id='o',name='Other',qty=1,location='거실옷장')]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
+    pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]')
+    bs=pg.evaluate("[...document.querySelectorAll('#sheet .acts.four .btn')].map(b=>{const r=b.getBoundingClientRect();return[b.innerText.trim(),Math.round(r.width),Math.round(r.top)]})")
+    ok('AK1 상세 화면에 마시기·옮기기·수정·AI가 한 줄에',[x[0] for x in bs]==['마시기','옮기기','수정','✦ AI'] and len(set(x[2] for x in bs))==1 and min(x[1] for x in bs)>=70,bs)
+    pg.click('[data-act=move-open]');pg.wait_for_selector('#move-form');ok('AK2 누르면 그 와인의 위치 옮기기 화면',pg.inner_text('#m-from')=='삼각창고')
+    pg.select_option('#m-location','거실옷장');pg.click('#save-move');pg.wait_for_timeout(200);pg.click('[data-act=move-yes]');pg.wait_for_timeout(500)
+    ok('AK3 옮겨짐',W(pg)[0]['location']=='거실옷장' and not errs,errs);ctx.close()
     b.close()
 srv.terminate();print('TOTAL',sum(res),'/',len(res))

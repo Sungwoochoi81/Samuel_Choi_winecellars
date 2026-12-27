@@ -542,6 +542,26 @@ def t_AK(b):
     ok('AK3 옮겨짐',W(pg)[0]['location']=='거실옷장' and not errs,errs);ctx.close()
 TESTS.append(('AK','AK 상세 화면의 옮기기 버튼',t_AK))
 
+def t_AL(b):
+    # AL 구매처: 항상 표시, 사서 바로 마신 와인은 마신 곳이 구매처
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(id='s',name='Stock',store='',qty=1),mw(id='r1',name='Resto',store='',qty=0,purchaseDate='2026-12-18',location=''),mw(id='h1',name='Home',store='',qty=0,purchaseDate='2026-12-10'),mw(id='c1',name='Cellared',store='',qty=0,purchaseDate='2026-11-21'),mw(id='k1',name='Kept',store='Winezip',qty=0,purchaseDate='2026-12-18')],drinks=[{'id':'d1','wineId':'r1','date':'2026-12-18','place':'수린 한남','title':'x','createdAt':1},{'id':'d2','wineId':'h1','date':'2026-12-10','place':'집','title':'x','createdAt':2},{'id':'d3','wineId':'c1','date':'2026-12-20','place':'수린 한남','title':'x','createdAt':3},{'id':'d4','wineId':'k1','date':'2026-12-18','place':'수린 한남','title':'x','createdAt':4}]),{});pg.goto(URL+'#cellar');pg.wait_for_timeout(500)
+    st={x['id']:x.get('store','') for x in W(pg)}
+    ok('AL1 예전 기록: 산 날 레스토랑에서 마신 와인만 그 레스토랑을 구매처로 채움',st=={'s':'','r1':'수린 한남','h1':'','c1':'','k1':'Winezip'},st)
+    pg.evaluate("openWine('c1')");pg.wait_for_selector('[data-detail]');ok('AL2 구매처가 없어도 구매처 줄이 보임(미입력)','구매처' in pg.inner_text('#sheet .kv') and '미입력' in pg.inner_text('#sheet .kv'))
+    pg.evaluate("closeSheet()");pg.wait_for_timeout(200);pg.evaluate("openWine('r1')");pg.wait_for_selector('[data-detail]');ok('AL3 다 마신 와인 정보에도 구매처가 보임','수린 한남' in pg.inner_text('#sheet .kv'))
+    pg.evaluate("closeSheet()");pg.wait_for_timeout(200)
+    fillw(pg,store='',prod='Dom Ruinart',name='Rosé',v='2009',now=True);pg.wait_for_selector('#drink-form',timeout=8000)
+    ok('AL4 등록하고 바로 마시면 장소가 구매처로도 기록된다고 안내',pg.locator('#d-shop').count()==1)
+    pg.fill('#d-place','정식당');pg.click('#save-drink');pg.wait_for_timeout(500)
+    w=[x for x in W(pg) if x['producer']=='Dom Ruinart'][0];ok('AL5 장소를 적으면 그 와인의 구매처가 됨',w.get('store')=='정식당' and w['qty']==0,w.get('store'))
+    fillw(pg,store='와인앤모어',prod='Krug',name='Grande Cuvée',v='NV',now=True);pg.wait_for_selector('#drink-form',timeout=8000);pg.fill('#d-place','정식당');pg.click('#save-drink');pg.wait_for_timeout(500)
+    w=[x for x in W(pg) if x['producer']=='Krug'][0];ok('AL6 구매처를 직접 적었으면 그대로 둠',w.get('store')=='와인앤모어')
+    fillw(pg,store='',prod='Bollinger',name='PN',v='NV',now=True);pg.wait_for_selector('#drink-form',timeout=8000);pg.fill('#d-place','집');pg.click('#save-drink');pg.wait_for_timeout(500)
+    w=[x for x in W(pg) if x['producer']=='Bollinger'][0];ok('AL7 장소가 집이면 구매처로 쓰지 않음',not w.get('store'))
+    pg.evaluate("openDrink('s')");pg.wait_for_selector('#drink-form');pg.fill('#d-place','정식당');pg.click('#save-drink');pg.wait_for_timeout(500)
+    w=[x for x in W(pg) if x['id']=='s'][0];ok('AL8 셀러에 보관하던 와인은 마신 장소가 구매처가 되지 않음',not w.get('store') and not errs,(w.get('store'),errs));ctx.close()
+TESTS.append(('AL','AL 구매처 표시와 바로 마신 와인의 구매처',t_AL))
+
 def weight(fn):
     import inspect
     src=inspect.getsource(fn);return 300+sum(int(x) for x in re.findall(r'wait_for_timeout\((\d+)\)',src))+400*src.count('ctxnew(')

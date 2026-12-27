@@ -562,6 +562,18 @@ def t_AL(b):
     w=[x for x in W(pg) if x['id']=='s'][0];ok('AL8 셀러에 보관하던 와인은 마신 장소가 구매처가 되지 않음',not w.get('store') and not errs,(w.get('store'),errs));ctx.close()
 TESTS.append(('AL','AL 구매처 표시와 바로 마신 와인의 구매처',t_AL))
 
+def t_AM(b):
+    # AM 시음 기록: 사진 크게 보기, 안내 문구 폭
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=[mw(price=None,priceOrig=None,marketKRW=108666)],drinks=[{'id':'d1','wineId':'a','date':'2026-12-19','title':'x','place':'집','createdAt':1}]),{});pg.goto(URL);pg.wait_for_timeout(400)
+    pg.evaluate("(()=>{thumbs['d:d1']='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22300%22 height=%22400%22%3E%3Crect width=%22300%22 height=%22400%22 fill=%22%23803%22/%3E%3C/svg%3E';openDrink('a','d1')})()");pg.wait_for_selector('#drink-form')
+    pg.fill('#d-place','적던 내용');pg.click('#d-thumb');pg.wait_for_selector('#zoom')
+    bb=pg.locator('#zoom img').bounding_box();ok('AM1 사진을 누르면 화면 가득 크게 보임',bb['width']>=380 or bb['height']>=700,bb)
+    pg.click('#zoom');pg.wait_for_timeout(150);ok('AM2 누르면 닫히고, 적던 내용과 시음 기록 화면은 그대로',pg.locator('#zoom').count()==0 and pg.input_value('#d-place')=='적던 내용' and pg.locator('#drink-form').count()==1)
+    pg.evaluate("closeSheet()");pg.wait_for_timeout(200);pg.evaluate("openDrink('a')");pg.wait_for_selector('#d-est')
+    eb=pg.locator('#d-est').bounding_box();fb=pg.locator('#drink-form').bounding_box()
+    ok('AM3 시세 안내 문구가 전체 폭으로 한 줄에 보임',eb['width']>fb['width']*0.9 and eb['height']<30 and not errs,(eb,errs));ctx.close()
+TESTS.append(('AM','AM 시음 기록 사진 크게 보기와 안내 문구',t_AM))
+
 def weight(fn):
     import inspect
     src=inspect.getsource(fn);return 300+sum(int(x) for x in re.findall(r'wait_for_timeout\((\d+)\)',src))+400*src.count('ctxnew(')

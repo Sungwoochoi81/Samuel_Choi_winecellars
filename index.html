@@ -2394,8 +2394,9 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:114,date:'2026-12-29',notes:[
+const BUILD={n:115,date:'2026-12-29',notes:[
   '기록으로 돌아가기: 항목을 눌렀던 그 위치로 돌아감',
+  '탭을 옮기면 화면 맨 위에서 시작',
   '기록: 보관 위치·스타일·국가·산지 항목을 누르면 셀러에서 그 와인만 보기, 기록으로 돌아가기 버튼',
   '기록: 보유 병수 막대가 비어 보이던 문제 수정',
   '시음 기록: 사진을 누르면 크게 보기, 안내 문구가 전체 폭으로 보이게',
@@ -2637,6 +2638,7 @@ document.addEventListener('click',e=>{
 });
 window.addEventListener('hashchange',()=>{
   const r=route();
+  if(r!==lastRoute)toTop(); /* 다른 탭으로 가면 맨 위에서 시작 */
   if(lastRoute==='cellar'&&r!=='cellar'){resetF();keepFilter();fromStats=''}
   if(r==='home')depth=0;else if(lastRoute==='home')depth=1;
   keepDepth();
@@ -2681,6 +2683,8 @@ $('#style-chips').addEventListener('click',e=>{const b=e.target.closest('[data-s
 $('#cam-btn').addEventListener('click',()=>{drinkNowAt=0;$('#cam-direct').click()});
 $('#cam-direct').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;openForm();onPhoto(f)});
 $('#state-clear').addEventListener('click',()=>{F.state='';F.loc='';F.producer='';F.wname='';F.region='';renderCellar()});
+/* 화면은 창이 아니라 main 안에서 스크롤된다 */
+const scroller=()=>document.querySelector('main'),toTop=()=>{const m=scroller();if(m)m.scrollTop=0};
 let statsY=0,fromStats=''; /* 기록(통계)에서 항목을 눌러 셀러로 왔을 때 그 항목 이름. 돌아가기 버튼을 보여 주는 데 쓴다 */
 function goCellar(){if(route()==='cellar')renderCellar();else go('cellar')}
 document.querySelector('main').addEventListener('click',e=>{
@@ -2694,11 +2698,11 @@ document.querySelector('main').addEventListener('click',e=>{
     return}
   const g=e.target.closest('[data-goloc]');if(g){F.loc=g.dataset.goloc;F.state='';goCellar();return}
   if(e.target.id==='name-hint-btn'){openNames();return}
-  const fl2=e.target.closest('#list [data-floc]');if(fl2){F.loc=fl2.dataset.floc;renderCellar();scrollTo(0,0);return}
-  const fc=e.target.closest('#list [data-fcountry]');if(fc){F.country=fc.dataset.fcountry;renderCellar();scrollTo(0,0);return}
-  const fr=e.target.closest('#list [data-fregion]');if(fr){F.region=fr.dataset.fregion;renderCellar();scrollTo(0,0);return}
+  const fl2=e.target.closest('#list [data-floc]');if(fl2){F.loc=fl2.dataset.floc;renderCellar();toTop();return}
+  const fc=e.target.closest('#list [data-fcountry]');if(fc){F.country=fc.dataset.fcountry;renderCellar();toTop();return}
+  const fr=e.target.closest('#list [data-fregion]');if(fr){F.region=fr.dataset.fregion;renderCellar();toTop();return}
   const pr=e.target.closest('#list [data-producer]');
-  if(pr){F.producer=pr.dataset.producer;F.wname='';renderCellar();scrollTo(0,0);return}
+  if(pr){F.producer=pr.dataset.producer;F.wname='';renderCellar();toTop();return}
   const th=e.target.closest('#list .thumb');
   if(th){ /* 목록의 사진을 누르면 그 와인의 사진들을 크게 본다. 사진이 없으면 평소처럼 상세로 */
     const row=th.closest('.wine'),ids=row.dataset.group?wines.filter(x=>sameKey(x)===row.dataset.group).map(x=>x.id):[row.dataset.wine];
@@ -2709,7 +2713,7 @@ document.querySelector('main').addEventListener('click',e=>{
   const d=e.target.closest('[data-drink]');if(d){openDrink(null,d.dataset.drink);return}
   const ig=e.target.closest('[data-ingroup]');if(ig){inGroup=ig.dataset.ingroup;renderIncoming();return}
   const ic=e.target.closest('[data-incoming]');if(ic){openIncoming(ic.dataset.incoming);return}
-  const fs=e.target.closest('[data-fstat]');if(fs){statsY=window.scrollY;resetF();F[fs.dataset.fstat]=fs.dataset.v;keepFilter();fromStats=fs.querySelector('span').textContent.trim();goCellar();scrollTo(0,0);return}
+  const fs=e.target.closest('[data-fstat]');if(fs){statsY=scroller().scrollTop;resetF();F[fs.dataset.fstat]=fs.dataset.v;keepFilter();fromStats=fs.querySelector('span').textContent.trim();goCellar();toTop();return}
   const sr=e.target.closest('[data-snr]');if(sr){SNR=sr.dataset.snr;snapPick='';renderStats();return}
   const cm=e.target.closest('[data-chmode]');if(cm){CH[cm.closest('[data-chart]').dataset.chart]=cm.dataset.chmode;renderStats();return}
   const cc=e.target.closest('.ch-col');if(cc){const p=cc.closest('.chart');p.querySelectorAll('.ch-col.on').forEach(x=>x.classList.remove('on'));cc.classList.add('on');(cc.closest('.ch-plot').previousElementSibling||p.querySelector('.ch-read')).innerHTML='<b>'+esc(cc.dataset.chtip)+'</b>';return}
@@ -2735,7 +2739,7 @@ $('#sheet').addEventListener('click',async e=>{
   else if(a==='ask-file')$('#ask-file').click();
   else if(a==='ask-unfile'||a==='askall-unfile'){chatOf(chatScope).files.splice(+b.dataset.i,1);chatFilesUI()}
   else if(a==='open-wine')openWine(id);
-  else if(a==='by-producer'||a==='by-wine'){const w=wines.find(x=>x.id===id);if(w){resetF();F.producer=w.producer||'';F.wname=a==='by-wine'?w.name||'':'';keepFilter();closeSheet();goCellar();scrollTo(0,0)}}
+  else if(a==='by-producer'||a==='by-wine'){const w=wines.find(x=>x.id===id);if(w){resetF();F.producer=w.producer||'';F.wname=a==='by-wine'?w.name||'':'';keepFilter();closeSheet();goCellar();toTop()}}
   else if(a==='photos')openPhotos(id);
   else if(a==='check-cat')openCheck(id);
   else if(a==='names-open')openNames();
@@ -2860,7 +2864,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 snapNow();setInterval(snapNow,60000);document.addEventListener('visibilitychange',snapNow);
 for(const ev of['pointerdown','pointermove'])$('#stats').addEventListener(ev,e=>{const g=e.target.closest('.snap-svg');if(g)snapAt(g,e.clientX)});
 /* 돌아가면 항목을 눌렀던 그 자리로: 화면이 그려진 뒤에 맞추고, 늦게 그려지는 경우를 위해 한 번 더 맞춘다 */
-$('#stat-back').addEventListener('click',()=>{const y=statsY;go('stats');const put=()=>{if(route()==='stats')scrollTo(0,y)};requestAnimationFrame(put);setTimeout(put,80);setTimeout(put,250)});
+$('#stat-back').addEventListener('click',()=>{const y=statsY;go('stats');const put=()=>{if(route()==='stats')scroller().scrollTop=y};requestAnimationFrame(put);setTimeout(put,80);setTimeout(put,250)});
 $('#stats').addEventListener('change',e=>{if(e.target.id==='snap-date'){snapPick=e.target.value;const r=snapSeries().find(x=>x.d===snapPick);$('#snap-read').innerHTML=r?snapTip(r):snapPick?'이 날짜에는 기록이 없습니다.':''}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 /* 다른 앱에서 공유로 넘어온 스크린샷: 서비스 워커가 받아 잠깐 보관해 둔 것을 꺼내 직구 등록으로 넘긴다.

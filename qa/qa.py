@@ -400,11 +400,11 @@ def t_AC(b):
     setr(pg,{'updates':[],'deletes':[],'adds':[],'refresh':[1,2],'reply':'두 와인의 시세를 새로 받아오겠습니다.'})
     pg.fill('#askall-text','시세 다시 받아줘');pg.evaluate("chatSend('all')");pg.wait_for_selector('[data-act=askall-apply]')
     pg.evaluate("window.__hang=true");pg.click('[data-act=askall-apply]');pg.wait_for_timeout(2700)
-    t=pg.inner_text('#chat-log');ok('AC1 받는 동안 와인별로 진행 상태와 지난 시간이 보임','찾는 중입니다' in t and '차례를 기다리는 중' in t and pg.inner_text('.trk .el-t') in('2초','3초'),t[-260:])
+    t=pg.inner_text('#chat-log');ok('AC1 받는 동안 와인별로 진행 상태와 지난 시간이 보임','찾는 중입니다' in t and '차례를 기다리는 중' in t and pg.inner_text('.atrk .el-t') in('2초','3초'),t[-260:])
     setr(pg,{'about':'좋은 와인','avgPrice':55,'avgCurrency':'EUR','priceSource':'Wine-Searcher','confidence':'high'})
     pg.evaluate("window.__hang=false;aiStop()");pg.wait_for_timeout(600);pg.evaluate("sweepAi()");pg.wait_for_function("!aiBusy&&wines.every(w=>!w.aiPending)",timeout=20000);pg.wait_for_timeout(300)
     pg.evaluate("(()=>{wines[0].sources=[{title:'x',url:'https://www.wine-searcher.com/find/x'}];chatRender()})()")
-    ok('AC2b 찾아본 사이트 이름이 링크로 보임',pg.locator('#chat-log .trk a.ext').count()==1 and 'wine-searcher.com' in pg.inner_text('#chat-log .trk a.ext'))
+    ok('AC2b 찾아본 사이트 이름이 링크로 보임',pg.locator('#chat-log .atrk a.ext').count()==1 and 'wine-searcher.com' in pg.inner_text('#chat-log .atrk a.ext'))
     t=pg.inner_text('#chat-log')
     ok('AC2 끝나면 시세가 얼마로 들어갔는지(이전 값 → 새 값)와 출처·환율이 보임','없음 → 77,000원' in t and '120,000원 → 77,000원' in t and 'Wine-Searcher 평균가' in t and '€55 EUR × 환율 1,400원' in t,t[-420:])
     setr(pg,{'changes':{},'action':'refresh','reply':'시세를 다시 받습니다.'});pg.evaluate("closeSheet()");pg.wait_for_timeout(300);pg.click('#list [data-wine=a]');pg.wait_for_selector('[data-detail]');pg.click('[data-act=ask]');pg.wait_for_selector('#ask-text')
@@ -573,6 +573,23 @@ def t_AM(b):
     eb=pg.locator('#d-est').bounding_box();fb=pg.locator('#drink-form').bounding_box()
     ok('AM3 시세 안내 문구가 전체 폭으로 한 줄에 보임',eb['width']>fb['width']*0.9 and eb['height']<30 and not errs,(eb,errs));ctx.close()
 TESTS.append(('AM','AM 시음 기록 사진 크게 보기와 안내 문구',t_AM))
+
+def t_AN(b):
+    # AN 기록의 항목을 누르면 셀러에서 걸러 보기, 돌아가기
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=ws),{});pg.goto(URL);pg.wait_for_timeout(400);pg.click('nav a[data-tab=stats]');pg.wait_for_timeout(400)
+    fw=pg.evaluate("[...document.querySelectorAll('#stats .bar .trk i')].map(i=>Math.round(i.getBoundingClientRect().height*10)/10)")
+    ok('AN0 보유 병수 막대가 실제로 칠해져 보임',len(fw)>5 and min(fw)>=5,fw[:6])
+    names=lambda:pg.evaluate("[...document.querySelectorAll('#list [data-wine]')].map(x=>x.dataset.wine)")
+    pg.click('#stats [data-fstat=loc][data-v="삼각창고"]');pg.wait_for_timeout(400)
+    ok('AN1 보관 위치를 누르면 셀러 탭에서 그 위치만',pg.evaluate("location.hash")=='#cellar' and names()==['b'] and pg.input_value('#loc')=='삼각창고',names())
+    ok('AN2 오른쪽 위에 기록으로 돌아가기',pg.locator('#stat-back').is_visible() and '삼각창고' in pg.inner_text('#from-stats') and pg.locator('#stat-back').bounding_box()['x']>180)
+    pg.click('#stat-back');pg.wait_for_timeout(400);ok('AN3 누르면 기록으로 돌아감',pg.evaluate("location.hash")=='#stats')
+    pg.click('#stats [data-fstat=country][data-v="이탈리아"]');pg.wait_for_timeout(400);ok('AN4 국가',names()==['c'],names())
+    pg.click('#stat-back');pg.wait_for_timeout(400);pg.click('#stats [data-fstat=loc][data-v=none]');pg.wait_for_timeout(400);ok('AN5 위치 미분류는 위치 미지정으로',names()==['c'],names())
+    pg.click('#stat-back');pg.wait_for_timeout(400);pg.click('#stats [data-fstat=style]');pg.wait_for_timeout(400);ok('AN6 스타일',len(names())==3 and pg.evaluate("F.style")=='레드')
+    pg.click('nav a[data-tab=home]');pg.wait_for_timeout(300);pg.click('nav a[data-tab=cellar]');pg.wait_for_timeout(300)
+    ok('AN7 다른 탭을 거쳐 셀러에 오면 조건과 돌아가기 버튼이 없음',pg.evaluate("F.style")=='' and not pg.locator('#stat-back').is_visible() and not errs,errs);ctx.close()
+TESTS.append(('AN','AN 기록 항목으로 셀러 걸러 보기',t_AN))
 
 def weight(fn):
     import inspect

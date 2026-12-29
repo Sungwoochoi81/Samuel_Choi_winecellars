@@ -2394,7 +2394,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:113,date:'2026-12-29',notes:[
+const BUILD={n:114,date:'2026-12-29',notes:[
+  '기록으로 돌아가기: 항목을 눌렀던 그 위치로 돌아감',
   '기록: 보관 위치·스타일·국가·산지 항목을 누르면 셀러에서 그 와인만 보기, 기록으로 돌아가기 버튼',
   '기록: 보유 병수 막대가 비어 보이던 문제 수정',
   '시음 기록: 사진을 누르면 크게 보기, 안내 문구가 전체 폭으로 보이게',
@@ -2680,7 +2681,7 @@ $('#style-chips').addEventListener('click',e=>{const b=e.target.closest('[data-s
 $('#cam-btn').addEventListener('click',()=>{drinkNowAt=0;$('#cam-direct').click()});
 $('#cam-direct').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;openForm();onPhoto(f)});
 $('#state-clear').addEventListener('click',()=>{F.state='';F.loc='';F.producer='';F.wname='';F.region='';renderCellar()});
-let fromStats=''; /* 기록(통계)에서 항목을 눌러 셀러로 왔을 때 그 항목 이름. 돌아가기 버튼을 보여 주는 데 쓴다 */
+let statsY=0,fromStats=''; /* 기록(통계)에서 항목을 눌러 셀러로 왔을 때 그 항목 이름. 돌아가기 버튼을 보여 주는 데 쓴다 */
 function goCellar(){if(route()==='cellar')renderCellar();else go('cellar')}
 document.querySelector('main').addEventListener('click',e=>{
   const h=e.target.closest('[data-home]');
@@ -2708,7 +2709,7 @@ document.querySelector('main').addEventListener('click',e=>{
   const d=e.target.closest('[data-drink]');if(d){openDrink(null,d.dataset.drink);return}
   const ig=e.target.closest('[data-ingroup]');if(ig){inGroup=ig.dataset.ingroup;renderIncoming();return}
   const ic=e.target.closest('[data-incoming]');if(ic){openIncoming(ic.dataset.incoming);return}
-  const fs=e.target.closest('[data-fstat]');if(fs){resetF();F[fs.dataset.fstat]=fs.dataset.v;keepFilter();fromStats=fs.querySelector('span').textContent.trim();goCellar();scrollTo(0,0);return}
+  const fs=e.target.closest('[data-fstat]');if(fs){statsY=window.scrollY;resetF();F[fs.dataset.fstat]=fs.dataset.v;keepFilter();fromStats=fs.querySelector('span').textContent.trim();goCellar();scrollTo(0,0);return}
   const sr=e.target.closest('[data-snr]');if(sr){SNR=sr.dataset.snr;snapPick='';renderStats();return}
   const cm=e.target.closest('[data-chmode]');if(cm){CH[cm.closest('[data-chart]').dataset.chart]=cm.dataset.chmode;renderStats();return}
   const cc=e.target.closest('.ch-col');if(cc){const p=cc.closest('.chart');p.querySelectorAll('.ch-col.on').forEach(x=>x.classList.remove('on'));cc.classList.add('on');(cc.closest('.ch-plot').previousElementSibling||p.querySelector('.ch-read')).innerHTML='<b>'+esc(cc.dataset.chtip)+'</b>';return}
@@ -2858,7 +2859,8 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* 시세 총액 기록: 앱을 열 때, 화면으로 돌아올 때, 켜 둔 채 11시 30분을 넘길 때 */
 snapNow();setInterval(snapNow,60000);document.addEventListener('visibilitychange',snapNow);
 for(const ev of['pointerdown','pointermove'])$('#stats').addEventListener(ev,e=>{const g=e.target.closest('.snap-svg');if(g)snapAt(g,e.clientX)});
-$('#stat-back').addEventListener('click',()=>{go('stats');setTimeout(()=>scrollTo(0,document.body.scrollHeight),60)});
+/* 돌아가면 항목을 눌렀던 그 자리로: 화면이 그려진 뒤에 맞추고, 늦게 그려지는 경우를 위해 한 번 더 맞춘다 */
+$('#stat-back').addEventListener('click',()=>{const y=statsY;go('stats');const put=()=>{if(route()==='stats')scrollTo(0,y)};requestAnimationFrame(put);setTimeout(put,80);setTimeout(put,250)});
 $('#stats').addEventListener('change',e=>{if(e.target.id==='snap-date'){snapPick=e.target.value;const r=snapSeries().find(x=>x.d===snapPick);$('#snap-read').innerHTML=r?snapTip(r):snapPick?'이 날짜에는 기록이 없습니다.':''}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 /* 다른 앱에서 공유로 넘어온 스크린샷: 서비스 워커가 받아 잠깐 보관해 둔 것을 꺼내 직구 등록으로 넘긴다.

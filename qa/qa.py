@@ -619,6 +619,20 @@ def t_AO(b):
     ok('AO6 셀러에 없는 와인이면 안내 없이 등록 화면 그대로',pg.evaluate("document.querySelector('#have-hint').hidden")==True and pg.is_checked('input[name=f-now][value="1"]') and not errs,errs);ctx.close()
 TESTS.append(('AO','AO 마시기 라벨 촬영으로 셀러 와인 찾기',t_AO))
 
+def t_AP(b):
+    # AP 수량을 더해 등록한 와인도 최근 등록으로
+    old=[mw(id='a',createdAt=1700000000000,qty=1),mw(id='n1',name='Newer',createdAt=1790000000000),mw(id='n2',name='Newest',createdAt=1795000000000),mw(id='m',name='MergedBefore',createdAt=1700000001000,qty=2,regs=[{'d':'2023-11-14','q':1},{'d':'2026-12-30','q':1}])]
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=old),{});pg.goto(URL);pg.wait_for_timeout(400)
+    order=lambda:pg.evaluate("wines.filter(w=>w.qty>0).sort((x,y)=>lastReg(y)-lastReg(x)).map(w=>w.id)")
+    ok('AP1 예전에 수량을 더한 기록도 등록일로 어림해 앞쪽에',order()==['m','n2','n1','a'],order())
+    pg.goto(URL+'#cellar');pg.wait_for_timeout(400);fillw(pg);pg.wait_for_selector('.dup');pg.click('[data-act=dup-merge]');pg.wait_for_timeout(500)
+    ok('AP2 기존 항목에 수량을 더하면 최근 등록 맨 앞',order()[0]=='a' and [x for x in W(pg) if x['id']=='a'][0]['qty']==2,order())
+    pg.evaluate("closeSheet()");pg.wait_for_timeout(200);pg.click('nav a[data-tab=home]');pg.wait_for_timeout(400)
+    first=pg.evaluate("(()=>{const h=[...document.querySelectorAll('.sec h2')].find(x=>x.textContent.includes('최근 등록한 와인'));return h.parentElement.nextElementSibling.querySelector('[data-id],[data-wine],.bcard,button').innerText})()")
+    ok('AP3 홈의 최근 등록한 와인 첫 칸에 보임','Pavillon' in first,first[:80])
+    pg.click('nav a[data-tab=cellar]');pg.wait_for_timeout(400);ids=pg.evaluate("[...document.querySelectorAll('#list [data-wine]')].map(x=>x.dataset.wine)");ok('AP4 셀러의 최근 등록순에서도 맨 위',ids[0]=='a' and ids[1]=='m' and not errs,(ids,errs));ctx.close()
+TESTS.append(('AP','AP 수량 더하기 등록의 최근 등록 순서',t_AP))
+
 def weight(fn):
     import inspect
     src=inspect.getsource(fn);return 300+sum(int(x) for x in re.findall(r'wait_for_timeout\((\d+)\)',src))+400*src.count('ctxnew(')

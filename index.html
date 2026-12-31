@@ -936,7 +936,7 @@ function renderHome(){
   const withM=stock.filter(w=>w.marketKRW),mval=withM.reduce((a,w)=>a+w.marketKRW*w.qty,0);
   const by=k=>stock.filter(w=>{const st=winState(w);return st&&st[1]===k});
   const ready=by('now'),wait=by('wait');
-  const recent=wines.filter(w=>(w.qty||0)>0).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,10); /* 다 마신 와인은 '최근 마신 와인'에만 보인다 */
+  const recent=wines.filter(w=>(w.qty||0)>0).sort((a,b)=>lastReg(b)-lastReg(a)).slice(0,10); /* 다 마신 와인은 '최근 마신 와인'에만 보인다 */
   const locs=locList().map(l=>[l,stock.filter(w=>w.location===l).reduce((a,w)=>a+w.qty,0)]);
   el.innerHTML=`<section class="summary">
       <button type="button" class="sum-top" data-home="stock" aria-label="셀러 전체 보기">
@@ -1007,7 +1007,7 @@ function renderCellar(){
   });
   const big=1e15;
   const sorters={
-    recent:(a,b)=>(b.createdAt||0)-(a.createdAt||0),
+    recent:(a,b)=>lastReg(b)-lastReg(a),
     changed:(a,b)=>(b.updatedAt||b.createdAt||0)-(a.updatedAt||a.createdAt||0),
     vintage:(a,b)=>(vintNum(a)||big)-(vintNum(b)||big),
     price:(a,b)=>(b.price||0)-(a.price||0),
@@ -1811,7 +1811,7 @@ async function saveWine(form){
   if(isNew)w.regs=[{d:today(),q:w.qty}];
   const merge=isNew&&(form.dataset.dup||'').startsWith('merge:')?wines.find(x=>x.id===form.dataset.dup.slice(6)):null;
   if(merge){ /* 기존 항목에 수량 더하기: 기존 항목에 비어 있던 구매 정보만 새 값으로 채운다 */
-    const upd={...merge,qty:Math.max(0,merge.qty||0)+w.qty,regs:[...regsOf(merge),{d:today(),q:w.qty}]};
+    const upd={...merge,qty:Math.max(0,merge.qty||0)+w.qty,regs:[...regsOf(merge),{d:today(),q:w.qty}],regAt:Date.now()};
     for(const k of['purchaseDate','store','location','drinkFrom','drinkTo','country','region','appellation','classification','grape'])if(upd[k]==null||upd[k]==='')upd[k]=w[k];
     if(upd.price==null&&w.price!=null){upd.price=w.price;upd.priceOrig=w.priceOrig;upd.currency=w.currency;upd.fxRate=w.fxRate;upd.fxDate=w.fxDate}
     try{await put('wines',merge.id,upd)}catch(e){btn.disabled=false;toast('저장하지 못했습니다. 다시 시도해 주세요.');return}
@@ -2258,7 +2258,7 @@ function askAllApply(i){
   for(const id of refresh){const i=wines.findIndex(x=>x.id===id);if(i>=0)wines[i]={...wines[i],aiPending:true,aiTries:0,aiErr:''}}
   adds.forEach((a,i)=>{
     const back=wines.findIndex(x=>!((x.qty||0)>0)&&sameKey(x)===sameKey({size:750,...a})); /* 다 마셔서 숨겨 둔 같은 와인이 있으면 그 기록(사진·해설)을 되살려 수량을 넣는다 */
-    if(back>=0){const upd={...wines[back],...a,qty:a.qty||1,updatedAt:Date.now(),regs:[...regsOf(wines[back]),{d:today(),q:a.qty||1}]};if(a.price!=null){upd.priceOrig=a.price;upd.currency='KRW'}wines[back]=upd;return}
+    if(back>=0){const upd={...wines[back],...a,qty:a.qty||1,updatedAt:Date.now(),regs:[...regsOf(wines[back]),{d:today(),q:a.qty||1}],regAt:Date.now()};if(a.price!=null){upd.priceOrig=a.price;upd.currency='KRW'}wines[back]=upd;return}
     const w={qty:1,size:750,style:styleRank()[0],...a,id:newId()+i,createdAt:Date.now()+i,aiPending:true,aiTries:0,aiErr:''};if(w.price!=null){w.priceOrig=w.price;w.currency='KRW'}if(w.marketKRW!=null)mktManual(w);if((w.vintage==null||w.vintage==='')&&isSpark(w.style))w.vintage='NV';wines.push(w)});
   if(!persist())return;
   m.state='applied';m.note=[inGone.length?`입고예정 ${inGone.length}건을 삭제했습니다.`:'',inN?`입고예정 ${inN}건을 변경했습니다.`:'',gone.length?`와인 ${gone.length}종을 삭제했습니다.`:'',n?`와인 ${n}종을 변경했습니다.`:'',adds.length?`${adds.length}종을 새로 등록했습니다.`:'',refresh.length?`${refresh.length}종의 해설·시세를 다시 받습니다.`:''].filter(Boolean).join(' ')||'바뀐 내용이 없습니다.';
@@ -2309,6 +2309,8 @@ function openDrink(wineId,drinkId){
 /* 등록일: 셀러에 들어온 날. 같은 와인에 수량을 더하면 날짜가 하나씩 늘어난다(직구는 구매일과 도착해 등록한 날이 많이 다르다).
    regs가 없는 예전 와인은 처음 등록한 시각으로 대신한다 */
 const dayOf=t=>{const d=new Date(t);return isNaN(d)?'':d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+/* 마지막으로 등록한 때: 같은 와인에 수량을 더한 것도 등록이다. 시각을 따로 적지 않던 예전 기록은 등록일(날짜)로 어림한다 */
+function lastReg(w){const r=Array.isArray(w.regs)&&w.regs.length?w.regs[w.regs.length-1]:null,d=r&&r.d?Date.parse(r.d+'T00:00:00'):0;return Math.max(w.createdAt||0,w.regAt||0,d>(w.createdAt||0)?d:0)}
 const regsOf=w=>Array.isArray(w.regs)&&w.regs.length?w.regs.filter(r=>r&&r.d):(w.createdAt>1e11?[{d:dayOf(w.createdAt)}]:[]);
 /* 등록하고 다음 와인으로: 평소에는 새 와인 라벨 촬영, 입고 등록 중이었다면 다시 입고예정에서 찾는 촬영으로 이어 간다.
    (입고 등록 중에 일반 등록 화면으로 넘어가면 다음 병이 입고예정 항목과 이어지지 않아 구매처·구매가가 엉뚱하게 채워졌다) */
@@ -2409,7 +2411,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:116,date:'2026-12-31',notes:[
+const BUILD={n:117,date:'2026-12-31',notes:[
+  '기존 항목에 수량을 더해 등록한 와인도 최근 등록한 와인·최근 등록순에서 맨 앞으로',
   '마시기에서 라벨을 찍으면 셀러에 있는 와인을 찾아 그 와인을 마시도록 안내(입고예정은 권하지 않음)',
   '기록으로 돌아가기: 항목을 눌렀던 그 위치로 돌아감',
   '탭을 옮기면 화면 맨 위에서 시작',

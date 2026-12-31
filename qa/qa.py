@@ -597,6 +597,28 @@ def t_AN(b):
     ok('AN7 다른 탭을 거쳐 셀러에 오면 조건과 돌아가기 버튼이 없음',pg.evaluate("F.style")=='' and not pg.locator('#stat-back').is_visible() and not errs,errs);ctx.close()
 TESTS.append(('AN','AN 기록 항목으로 셀러 걸러 보기',t_AN))
 
+def t_AO(b):
+    # AO 마시기에서 라벨 촬영: 셀러에 있는 와인을 찾아 준다
+    cell=[mw(id='e1',producer='Egly-Ouriet',name='Brut Tradition Grand Cru',vintage='NV',style='스파클링',qty=1,location='거실옷장'),mw(id='e2',producer='Egly-Ouriet',name='Brut Tradition Grand Cru',vintage='NV',style='스파클링',qty=1,location='삼각창고',price=176930),mw(id='e3',producer='Egly-Ouriet',name='Les Vignes de Vrigny',vintage='NV',style='스파클링',qty=2),mw(id='e0',producer='Egly-Ouriet',name='Grand Cru Millésime',vintage='NV',style='스파클링',qty=0)]
+    inc3=dict(inc,id='ie',producer='Egly-Ouriet',name='Grand Cru Extra Brut',vintage='NV',store='W·CELLAR')
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=cell,incoming=[inc3]),{'producer':'Egly-Ouriet','name':'Grand Cru','vintage':None,'style':'스파클링'});pg.goto(URL);pg.wait_for_timeout(400)
+    pg.click('[data-home=drink]');pg.wait_for_selector('#pick-q');pg.set_input_files('#drink-new-file',IMG)
+    pg.wait_for_function("document.querySelector('#f-producer')&&document.querySelector('#f-producer').value==='Egly-Ouriet'",timeout=15000);pg.wait_for_timeout(200)
+    bt=pg.evaluate("[...document.querySelectorAll('#have-hint [data-act=drink-have]')].map(x=>x.dataset.id)")
+    ok('AO1 라벨에 이름 일부만 있어도 셀러의 같은 와인을 찾음(다른 퀴베·다 마신 와인 제외)',sorted(bt)==['e1','e2'] and '셀러에 있는 와인 같습니다' in pg.inner_text('#have-hint'),bt)
+    ok('AO2 마시는 중에는 입고예정을 권하지 않음',pg.evaluate("document.querySelector('#in-hint').hidden")==True)
+    pg.click('#have-hint [data-id=e2]');pg.wait_for_selector('#drink-form')
+    ok('AO3 고르면 새로 등록하지 않고 그 와인의 시음 기록으로',pg.input_value('#d-price')=='176,930' and len(W(pg))==4)
+    pg.click('#save-drink');pg.wait_for_timeout(500);d=D(pg)
+    ok('AO4 저장하면 그 병이 줄고 마신 기록이 그 와인에 남음',[x['qty'] for x in d['wines'] if x['id']=='e2']==[0] and d['drinks'][0]['wineId']=='e2' and len(d['wines'])==4 and len(d['incoming'])==1,d['drinks'])
+    pg.goto(URL+'#cellar');pg.wait_for_timeout(400);pg.click('#add-btn');pg.wait_for_selector('#wine-form');pg.set_input_files('#f-file',IMG)
+    pg.wait_for_function("document.querySelector('#f-producer').value==='Egly-Ouriet'",timeout=15000);pg.wait_for_timeout(200)
+    ok('AO5 일반 등록에서는 예전처럼 입고예정을 권하고 셀러 안내는 없음',pg.evaluate("document.querySelector('#in-hint').hidden")==False and pg.evaluate("document.querySelector('#have-hint').hidden")==True and not errs,errs);ctx.close()
+    ctx,pg,errs=ctxnew(b,dict(empty,wines=cell),{'producer':'Krug','name':'Grande Cuvée','vintage':None,'style':'스파클링'});pg.goto(URL);pg.wait_for_timeout(400)
+    pg.click('[data-home=drink]');pg.wait_for_selector('#pick-q');pg.set_input_files('#drink-new-file',IMG);pg.wait_for_function("document.querySelector('#f-producer')&&document.querySelector('#f-producer').value==='Krug'",timeout=15000)
+    ok('AO6 셀러에 없는 와인이면 안내 없이 등록 화면 그대로',pg.evaluate("document.querySelector('#have-hint').hidden")==True and pg.is_checked('input[name=f-now][value="1"]') and not errs,errs);ctx.close()
+TESTS.append(('AO','AO 마시기 라벨 촬영으로 셀러 와인 찾기',t_AO))
+
 def weight(fn):
     import inspect
     src=inspect.getsource(fn);return 300+sum(int(x) for x in re.findall(r'wait_for_timeout\((\d+)\)',src))+400*src.count('ctxnew(')

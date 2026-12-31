@@ -1573,8 +1573,9 @@ function openForm(id,mode){
       <input type="file" id="f-file" accept="image/*" ${edit||mode?'':'multiple'} hidden>
       <p class="hint"><b id="scan-count" hidden style="color:var(--ink);margin-right:6px"></b><span id="scan-status">${edit?'':mode==='arrive'?'도착한 병의 라벨 사진을 남길 수 있습니다. 보관 위치를 고르고 등록하세요.':'라벨 사진을 올리면 AI가 아래 칸을 채웁니다. 앞면·뒷면·병목을 여러 장 찍으면 함께 읽고, 4장까지 모두 저장됩니다.'}</span></p>
     </div>`}
+    <div id="have-hint" class="in-hint" role="status" hidden></div>
     <div id="in-hint" class="in-hint" role="status" hidden></div>
-    <form id="wine-form" class="grid" data-id="${esc(id||'')}" data-mode="${mode}">
+    <form id="wine-form" class="grid" data-id="${esc(id||'')}" data-mode="${mode}" data-now="${nowPick?1:''}">
       ${fld('f-producer','생산자 (도멘)',w.producer,'',true)}
       ${fld('f-name','와인명',w.name,'',true)}
       ${fld('f-vintage','빈티지',w.vintage,'autocapitalize="characters" autocomplete="off" placeholder="예: 2019 / NV / MV"')}
@@ -1654,8 +1655,21 @@ function incomingMatch(r){
   return incoming.map(x=>{let v=lt.length?nameSim(lt,nameTok(x),true):0;const xv=x.vintage==null||x.vintage===''?'':String(x.vintage);if(lv&&xv&&lv!==xv)v*=0.4;else if(lv&&xv)v+=0.1;return{id:x.id,v}}).filter(o=>o.v>=0.45).sort((a,b)=>b.v-a.v);
 }
 /* 새 와인 등록 화면에서 읽은 라벨이 입고예정에 있는 와인이면, 그 항목(구매처·구매가·구매일이 이미 적혀 있음)으로 입고 처리하도록 권한다 */
+/* 마시려고 라벨을 찍었을 때: 읽은 라벨이 셀러에 있는 와인이면 새로 등록하지 말고 그 와인을 마시도록 권한다.
+   라벨에는 이름 일부만 적힌 경우가 많아(예: 'Grand Cru' ↔ 'Brut Tradition Grand Cru') 느슨하게 견준다 */
+function cellarMatch(r){
+  const lt=nameTok({producer:r.producer||'',name:r.name||''}),lv=r.vintage==null||r.vintage===''?'':String(r.vintage);if(!lt.length)return[];
+  return wines.filter(w=>(w.qty||0)>0).map(w=>{let v=nameSim(lt,nameTok(w),true);const wv=w.vintage==null||w.vintage===''?'':String(w.vintage);if(lv&&wv&&lv!==wv)v*=0.4;else if(lv&&wv)v+=0.1;return{w,v}}).filter(o=>o.v>=0.7).sort((a,b)=>b.v-a.v).slice(0,4).map(o=>o.w);
+}
+function cellarHint(r){
+  const f=$('#wine-form'),box=$('#have-hint');if(!f||!box||!f.dataset.now)return false;
+  const ms=cellarMatch(r);if(!ms.length){box.hidden=true;return false}
+  box.innerHTML=`<span><b>셀러에 있는 와인 같습니다.</b> 새로 등록하지 않고 그 와인을 마시려면 아래에서 고르세요. 다른 와인이면 그대로 등록하면 됩니다.</span>${ms.map(w=>`<button type="button" class="btn small primary" data-act="drink-have" data-id="${esc(w.id)}">${esc(inName(w))} · ${esc(w.location||'위치 미지정')} ${w.qty}병 마시기</button>`).join('')}`;
+  box.hidden=false;return true;
+}
 function incomingHint(r){
   const f=$('#wine-form'),box=$('#in-hint');if(!f||!box||f.dataset.mode||f.dataset.id)return;
+  if(f.dataset.now){box.hidden=true;return} /* 마시는 중이면 아직 도착하지 않은 입고예정을 권하지 않는다 */
   const sc=incomingMatch(r).filter(o=>o.v>=0.7);
   if(!sc.length){box.hidden=true;return}
   const x=incoming.find(y=>y.id===sc[0].id);
@@ -1665,6 +1679,7 @@ function incomingHint(r){
 /* 스파클링·샴페인·로제 샴페인은 빈티지를 못 찾았으면 논빈티지(NV)로 둔다 */
 const isSpark=st=>st==='스파클링'||st==='로제 샴페인';
 function applyScan(r){
+  try{cellarHint(r)}catch(_){}
   try{incomingHint(r)}catch(_){}
   const set=(id,v)=>{const el=$('#'+id);if(!el||v===null||v===undefined||v==='')return;const untouched=el.dataset.ai!==undefined?el.value===el.dataset.ai:(el.value===''||id==='f-style'||id==='f-size');if(untouched){el.value=v;el.dataset.ai=el.value}};
   set('f-producer',r.producer);set('f-name',r.name);set('f-vintage',r.vintage);
@@ -2394,7 +2409,8 @@ function csv(){
 let pendingImport=null;
 /* 지금 폰에서 돌고 있는 앱이 몇 번째 반영분인지. 요청한 변경이 들어왔는지 설정 화면에서 바로 확인할 수 있게 한다.
    n은 sw.js의 cellar-vN과 같은 번호로 함께 올린다(QA가 어긋나면 잡는다). notes는 최근 반영 내용, 최신이 위 */
-const BUILD={n:115,date:'2026-12-29',notes:[
+const BUILD={n:116,date:'2026-12-31',notes:[
+  '마시기에서 라벨을 찍으면 셀러에 있는 와인을 찾아 그 와인을 마시도록 안내(입고예정은 권하지 않음)',
   '기록으로 돌아가기: 항목을 눌렀던 그 위치로 돌아감',
   '탭을 옮기면 화면 맨 위에서 시작',
   '기록: 보관 위치·스타일·국가·산지 항목을 누르면 셀러에서 그 와인만 보기, 기록으로 돌아가기 버튼',
@@ -2782,6 +2798,7 @@ $('#sheet').addEventListener('click',async e=>{
   else if(a==='in-arrive')openForm(id,'arrive');
   else if(a==='arr-cam')$('#arr-file').click();
   else if(a==='arr-pick')arrivePick(id);
+  else if(a==='drink-have'){sheetStack.length=0;openDrink(id)}
   else if(a==='to-arrive'){ /* 찍어 둔 사진은 그대로 가져간다 */
     const ph=formPhotos.slice();sheetStack.pop();openForm(id,'arrive');
     for(const p of ph)if(formPhotos.length<4)formPhotos.push(p);
